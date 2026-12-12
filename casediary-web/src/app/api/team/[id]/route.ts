@@ -151,15 +151,45 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     const { id } = await params;
 
     if (authUser && authUser.chamberId) {
-      await pgDb
-        .delete(pgSchema.chamber_members)
+      const [member] = await pgDb
+        .select()
+        .from(pgSchema.chamber_members)
         .where(
           and(
             eq(pgSchema.chamber_members.id, id),
             eq(pgSchema.chamber_members.chamber_id, authUser.chamberId)
           )
+        )
+        .limit(1);
+
+      if (!member) {
+        return NextResponse.json(
+          { success: false, error: "Member not found in your chamber roster." },
+          { status: 404 }
         );
-      return NextResponse.json({ success: true, message: "Team member removed from chamber roster" });
+      }
+
+      // Revoke any live desktop/mobile sessions for this member in this chamber
+      if (member.user_id) {
+        await pgDb
+          .update(pgSchema.chamber_active_sessions)
+          .set({ is_active: false })
+          .where(
+            and(
+              eq(pgSchema.chamber_active_sessions.user_id, member.user_id),
+              eq(pgSchema.chamber_active_sessions.chamber_id, authUser.chamberId)
+            )
+          );
+      }
+
+      await pgDb
+        .delete(pgSchema.chamber_members)
+        .where(eq(pgSchema.chamber_members.id, id));
+
+      return NextResponse.json({
+        success: true,
+        message: `Associate ${member.name} has been released from the chamber roster and active device sessions have been revoked.`,
+      });
     }
 
     const memberId = Number(id);

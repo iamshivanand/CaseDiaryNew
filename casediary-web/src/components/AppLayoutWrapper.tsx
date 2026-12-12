@@ -1,14 +1,16 @@
 "use client";
 
-import React from "react";
+import React, { Suspense } from "react";
 import { usePathname } from "next/navigation";
 import { Navigation } from "@/components/Navigation";
+import { SuperAdminNavigation } from "@/components/SuperAdminNavigation";
 import { PublicNavbar } from "@/components/PublicNavbar";
 import { PublicLandingPage } from "@/components/PublicLandingPage";
 import { useAuth } from "@/context/AuthContext";
 
 import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { PWAInstallPrompt } from "@/components/PWAInstallPrompt";
+import { ChamberOnboardingModal } from "@/components/ChamberOnboardingModal";
 
 export function AppLayoutWrapper({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -22,6 +24,21 @@ export function AppLayoutWrapper({ children }: { children: React.ReactNode }) {
         {children}
         <PWAInstallPrompt />
       </main>
+    );
+  }
+
+  // 1B. SuperAdmin Portal (dedicated administrative sidebar, no advocate tools)
+  const isSuperAdminRoute = pathname.startsWith("/superadmin");
+  if (isSuperAdminRoute) {
+    return (
+      <div className="flex min-h-screen w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+        <Suspense fallback={null}>
+          <SuperAdminNavigation />
+        </Suspense>
+        <main className="flex-1 min-w-0 flex flex-col min-h-screen overflow-x-hidden">
+          {children}
+        </main>
+      </div>
     );
   }
 
@@ -76,6 +93,7 @@ export function AppLayoutWrapper({ children }: { children: React.ReactNode }) {
         </main>
         <MobileBottomNav />
         <PWAInstallPrompt />
+        <ChamberOnboardingModal />
       </div>
     );
   }
@@ -97,6 +115,7 @@ export function AppLayoutWrapper({ children }: { children: React.ReactNode }) {
       </main>
       {!isDrafts && <MobileBottomNav />}
       <PWAInstallPrompt />
+      <ChamberOnboardingModal />
     </div>
   );
 }

@@ -24,6 +24,10 @@ import {
   FileText,
   QrCode,
   Laptop,
+  UserPlus,
+  UserMinus,
+  UserCheck,
+  Mail,
 } from "lucide-react";
 import { formatDate, getTodayDateString, getTomorrowDateString } from "@/lib/utils";
 import { generateJuniorDutyWhatsApp } from "@/lib/teamWhatsapp";
@@ -38,10 +42,11 @@ export default function ChamberTeamPage() {
   const { t, language } = useLanguage();
   const { user } = useAuth();
   const isSenior = isSeniorAdvocate(user?.role);
-  const [activeTab, setActiveTab] = useState<"duties" | "roster" | "junior-list" | "sessions">("duties");
+  const [activeTab, setActiveTab] = useState<"duties" | "roster" | "requests" | "junior-list" | "sessions">("duties");
   const [members, setMembers] = useState<any[]>([]);
   const [assignments, setAssignments] = useState<any[]>([]);
   const [cases, setCases] = useState<any[]>([]);
+  const [pendingRequests, setPendingRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [dutyDate, setDutyDate] = useState(getTodayDateString());
   const [selectedMemberForList, setSelectedMemberForList] = useState<string>("");
@@ -91,10 +96,57 @@ export default function ChamberTeamPage() {
           setDutyForm((prev) => ({ ...prev, case_id: casesRes.cases[0].id.toString() }));
         }
       }
+
+      if (isSenior) {
+        try {
+          const reqRes = await fetch("/api/team/requests").then((r) => r.json());
+          if (reqRes.success) {
+            setPendingRequests(reqRes.requests || []);
+          }
+        } catch (e) {
+          console.warn("Failed to fetch pending chamber requests:", e);
+        }
+      }
     } catch (err) {
       console.error("Error loading team data:", err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleApproveRequest = async (requestId: string, role: string, assigned_courts: string) => {
+    try {
+      const res = await fetch(`/api/team/requests/${requestId}/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role, assigned_courts }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        alert(data.message);
+        fetchData();
+      } else {
+        alert(data.error || "Failed to approve request");
+      }
+    } catch (e) {
+      alert("Network error approving request");
+    }
+  };
+
+  const handleDeclineRequest = async (requestId: string) => {
+    if (!confirm("Are you sure you want to decline this chamber join request?")) return;
+    try {
+      const res = await fetch(`/api/team/requests/${requestId}/reject`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (data.success) {
+        fetchData();
+      } else {
+        alert(data.error || "Failed to decline request");
+      }
+    } catch (e) {
+      alert("Network error declining request");
     }
   };
 
@@ -193,17 +245,24 @@ export default function ChamberTeamPage() {
     }
   };
 
-  const handleDeleteMember = async (id: number) => {
+  const handleReleaseMember = async (member: any) => {
     if (!isSenior) {
-      alert("Permission Denied: Only Senior Advocates / Chamber Heads can remove members from the chamber roster.");
+      alert("Permission Denied: Only Senior Advocates / Chamber Heads can release members from the chamber roster.");
       return;
     }
-    if (!confirm("Are you sure you want to remove this chamber member?")) return;
+    const confirmMsg = `Are you sure you want to release ${member.name} (${member.email || "Associate"}) from this chamber?\n\n• They will immediately lose access to all chamber cases, notes, and cause lists.\n• All active device sessions on desktop & mobile will be revoked.\n• Their personal advocate account will remain intact.`;
+    if (!confirm(confirmMsg)) return;
+
     try {
-      await fetch(`/api/team/${id}`, { method: "DELETE" });
-      fetchData();
+      const res = await fetch(`/api/team/${member.id}`, { method: "DELETE" });
+      const data = await res.json();
+      if (data.success) {
+        fetchData();
+      } else {
+        alert(data.error || "Failed to release member from chamber roster.");
+      }
     } catch (err) {
-      console.error(err);
+      alert("Network error releasing member.");
     }
   };
 
@@ -277,14 +336,33 @@ export default function ChamberTeamPage() {
           {isSenior && (
             <button
               onClick={() => setIsAddMemberOpen(true)}
-              className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 hover:text-white border border-zinc-700 text-xs font-semibold flex items-center space-x-2 transition-all cursor-pointer shadow-xs"
+              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold flex items-center space-x-2 transition-all cursor-pointer shadow-xs"
             >
-              <QrCode className="w-4 h-4 text-amber-400" />
-              <span>{language === "en" ? "Invite Associate (QR)" : "एसोसिएट जोड़ें (QR)"}</span>
+              <UserPlus className="w-4 h-4" />
+              <span>{language === "en" ? "Add Associate (Email / QR)" : "एसोसिएट जोड़ें (ईमेल / QR)"}</span>
             </button>
           )}
         </div>
       </div>
+
+      {/* Pending Join Requests Alert Banner for Senior Advocate */}
+      {isSenior && pendingRequests.length > 0 && activeTab !== "requests" && (
+        <div
+          onClick={() => setActiveTab("requests")}
+          className="p-3.5 bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-transparent border border-amber-500/30 rounded-2xl flex items-center justify-between cursor-pointer hover:border-amber-500/50 transition-all shadow-xs"
+        >
+          <div className="flex items-center space-x-3">
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping shrink-0" />
+            <span className="text-xs font-bold text-amber-400">
+              {pendingRequests.length} advocate join request{pendingRequests.length > 1 ? "s" : ""} awaiting your chamber admission review.
+            </span>
+          </div>
+          <span className="text-xs font-bold text-amber-400 underline underline-offset-2 flex items-center space-x-1 shrink-0">
+            <span>Review & Admit</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </span>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex border-b border-zinc-200 dark:border-zinc-800 space-x-4 text-xs font-semibold overflow-x-auto">
@@ -315,6 +393,25 @@ export default function ChamberTeamPage() {
             {members.length}
           </span>
         </button>
+
+        {isSenior && (
+          <button
+            onClick={() => setActiveTab("requests")}
+            className={`pb-3 px-1 border-b-2 transition-all flex items-center space-x-1.5 cursor-pointer whitespace-nowrap ${
+              activeTab === "requests"
+                ? "border-amber-500 text-amber-600 dark:text-amber-400"
+                : "border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300"
+            }`}
+          >
+            <UserCheck className="w-3.5 h-3.5 text-amber-500" />
+            <span>{language === "en" ? "Join Requests" : "ज्वाइन आवेदन"}</span>
+            {pendingRequests.length > 0 && (
+              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-amber-500 text-zinc-950 font-extrabold animate-pulse">
+                {pendingRequests.length}
+              </span>
+            )}
+          </button>
+        )}
 
         <button
           onClick={() => setActiveTab("junior-list")}
@@ -531,18 +628,25 @@ export default function ChamberTeamPage() {
                       </div>
                     </div>
 
-                    {isSenior && (
+                    {isSenior && m.role !== "Senior Advocate" && (
                       <button
-                        onClick={() => handleDeleteMember(m.id)}
-                        className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer"
-                        title="Remove member"
+                        onClick={() => handleReleaseMember(m)}
+                        className="px-2.5 py-1 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-[11px] font-bold flex items-center space-x-1 cursor-pointer transition-all shadow-xs"
+                        title="Release associate from chamber roster"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <UserMinus className="w-3.5 h-3.5" />
+                        <span>Release</span>
                       </button>
                     )}
                   </div>
 
                   <div className="space-y-1 text-xs text-slate-600 dark:text-slate-400 pt-1">
+                    {m.email && (
+                      <div className="flex items-center space-x-1.5 truncate">
+                        <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span className="font-mono text-slate-700 dark:text-slate-300 truncate">{m.email}</span>
+                      </div>
+                    )}
                     {m.barCouncilNumber && (
                       <div>
                         <span className="text-slate-400 font-medium">Bar Reg:</span>{" "}
@@ -681,6 +785,51 @@ export default function ChamberTeamPage() {
         </div>
       )}
 
+      {/* TAB: Chamber Join Requests & Senior Review Queue */}
+      {activeTab === "requests" && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center space-x-2">
+                <UserCheck className="w-4 h-4 text-amber-500" />
+                <span>Chamber Admission & Join Requests</span>
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Review applicants asking to join your chamber. Confirm their assigned role and court jurisdiction before admitting them.
+              </p>
+            </div>
+            <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-500 border border-amber-500/20">
+              {pendingRequests.length} Pending
+            </span>
+          </div>
+
+          {pendingRequests.length === 0 ? (
+            <div className="py-16 text-center space-y-3 bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800">
+              <div className="w-12 h-12 rounded-2xl bg-zinc-100 dark:bg-zinc-800 text-zinc-400 flex items-center justify-center mx-auto">
+                <UserCheck className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="font-bold text-sm text-zinc-900 dark:text-white">No Pending Join Requests</h3>
+                <p className="text-xs text-zinc-500 max-w-sm mx-auto">
+                  When junior advocates or clerks apply to join your chamber using your email address, their applications appear here for your review and approval.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {pendingRequests.map((req) => (
+                <ChamberRequestCard
+                  key={req.id}
+                  req={req}
+                  onApprove={handleApproveRequest}
+                  onDecline={handleDeclineRequest}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Chamber Invite & QR Code Modal */}
       <ChamberInviteModal
         isOpen={isAddMemberOpen}
@@ -808,5 +957,125 @@ export default function ChamberTeamPage() {
       )}
     </div>
     </ChamberAuthGuard>
+  );
+}
+
+function ChamberRequestCard({
+  req,
+  onApprove,
+  onDecline,
+}: {
+  req: any;
+  onApprove: (id: string, role: string, courts: string) => void;
+  onDecline: (id: string) => void;
+}) {
+  const [role, setRole] = useState(req.applied_role || "Associate Advocate");
+  const [courts, setCourts] = useState(req.assigned_courts || "");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleApprove = async () => {
+    setIsSubmitting(true);
+    await onApprove(req.id, role, courts);
+    setIsSubmitting(false);
+  };
+
+  return (
+    <div className="bg-white dark:bg-zinc-900 p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm space-y-4 flex flex-col justify-between">
+      <div className="space-y-3">
+        {/* Applicant Header */}
+        <div className="flex items-start justify-between">
+          <div className="flex items-center space-x-3">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-500 to-amber-700 text-zinc-950 font-black flex items-center justify-center text-sm shadow-md">
+              {req.applicantName.split(" ").map((n: string) => n[0]).join("").slice(0, 2)}
+            </div>
+            <div>
+              <h3 className="font-bold text-sm text-zinc-900 dark:text-white">
+                {req.applicantName}
+              </h3>
+              <div className="flex items-center space-x-2 text-xs text-zinc-500">
+                <span>{req.applicantEmail}</span>
+              </div>
+            </div>
+          </div>
+
+          <span className="text-[10px] font-bold text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20 uppercase">
+            Requested: {req.applied_role}
+          </span>
+        </div>
+
+        {/* Applicant Details */}
+        <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800/80 space-y-1.5 text-xs">
+          {req.barCouncilNumber && (
+            <div className="flex justify-between">
+              <span className="text-zinc-500">Bar Enrollment:</span>
+              <span className="font-mono font-semibold text-zinc-800 dark:text-zinc-200">{req.barCouncilNumber}</span>
+            </div>
+          )}
+          {req.phone && (
+            <div className="flex justify-between">
+              <span className="text-zinc-500">Phone / WhatsApp:</span>
+              <span className="font-mono font-semibold text-zinc-800 dark:text-zinc-200">{req.phone}</span>
+            </div>
+          )}
+          {req.message && (
+            <div className="pt-1 border-t border-zinc-200 dark:border-zinc-800">
+              <span className="text-zinc-500 block text-[11px] mb-0.5">Note from Applicant:</span>
+              <p className="text-zinc-700 dark:text-zinc-300 italic text-[11px]">"{req.message}"</p>
+            </div>
+          )}
+        </div>
+
+        {/* Senior's Role & Jurisdiction Decision */}
+        <div className="space-y-2 pt-1 border-t border-zinc-100 dark:border-zinc-800">
+          <label className="block text-[11px] font-bold text-zinc-600 dark:text-zinc-400">
+            Confirm Role to Assign (Senior Authority):
+          </label>
+          <select
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl text-xs font-semibold border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+          >
+            <option value="Associate Advocate">Associate Advocate</option>
+            <option value="Junior Advocate">Junior Advocate</option>
+            <option value="Senior Associate">Senior Associate</option>
+            <option value="Court Clerk / Munshi">Court Clerk / Munshi</option>
+            <option value="Legal Intern">Legal Intern</option>
+          </select>
+
+          <label className="block text-[11px] font-bold text-zinc-600 dark:text-zinc-400 mt-2">
+            Assign Courts / Forums:
+          </label>
+          <input
+            type="text"
+            value={courts}
+            onChange={(e) => setCourts(e.target.value)}
+            placeholder="e.g. Tis Hazari Courts, Delhi High Court"
+            className="w-full px-3 py-2 rounded-xl text-xs border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+          />
+        </div>
+      </div>
+
+      {/* Decision Buttons */}
+      <div className="flex items-center justify-end space-x-2 pt-3 border-t border-zinc-100 dark:border-zinc-800">
+        <button
+          type="button"
+          disabled={isSubmitting}
+          onClick={() => onDecline(req.id)}
+          className="px-3 py-2 rounded-xl text-xs font-semibold text-zinc-500 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
+        >
+          Decline
+        </button>
+
+        <button
+          type="button"
+          disabled={isSubmitting}
+          onClick={handleApprove}
+          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center space-x-1.5 shadow-xs transition-all cursor-pointer disabled:opacity-50"
+        >
+          <UserCheck className="w-3.5 h-3.5" />
+          <span>Accept & Admit to Chamber</span>
+        </button>
+      </div>
+    </div>
   );
 }

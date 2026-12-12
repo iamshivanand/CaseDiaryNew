@@ -291,6 +291,38 @@ export const chamber_invitations = pgTable(
 );
 
 // ============================================================================
+// 9B. JUNIOR JOIN REQUESTS & SENIOR APPROVAL QUEUE
+// ============================================================================
+export const chamber_join_requests = pgTable(
+  "chamber_join_requests",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    chamber_id: uuid("chamber_id")
+      .references(() => chambers.id, { onDelete: "cascade" })
+      .notNull(),
+    user_id: uuid("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    senior_user_id: uuid("senior_user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    applied_role: varchar("applied_role", { length: 50 }).default("Associate Advocate").notNull(),
+    barCouncilNumber: varchar("barCouncilNumber", { length: 100 }),
+    phone: varchar("phone", { length: 20 }),
+    assigned_courts: text("assigned_courts"),
+    message: text("message"),
+    status: varchar("status", { length: 20 }).default("pending").notNull(), // "pending" | "approved" | "declined"
+    created_at: timestamp("created_at").defaultNow().notNull(),
+    updated_at: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    requestChamberIdx: index("idx_join_req_chamber").on(table.chamber_id),
+    requestUserIdx: index("idx_join_req_user").on(table.user_id),
+    requestSeniorIdx: index("idx_join_req_senior").on(table.senior_user_id),
+  })
+);
+
+// ============================================================================
 // 10. ACTIVE SESSIONS & DEVICE CONCURRENCY RADAR
 // ============================================================================
 export const chamber_active_sessions = pgTable(
@@ -344,6 +376,39 @@ export const case_shares = pgTable(
   (table) => ({
     caseShareTokenIdx: index("idx_case_shares_token").on(table.share_token),
     caseShareCaseIdx: index("idx_case_shares_case").on(table.case_id),
+  })
+);
+
+// ============================================================================
+// 12. CHAMBER PAYMENTS & RAZORPAY SUBSCRIPTION TRANSACTIONS
+// ============================================================================
+export const chamber_payments = pgTable(
+  "chamber_payments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    chamber_id: uuid("chamber_id")
+      .references(() => chambers.id, { onDelete: "cascade" })
+      .notNull(),
+    user_id: uuid("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    razorpay_order_id: varchar("razorpay_order_id", { length: 100 }).unique().notNull(),
+    razorpay_payment_id: varchar("razorpay_payment_id", { length: 100 }),
+    razorpay_signature: text("razorpay_signature"),
+    plan_tier: varchar("plan_tier", { length: 50 }).notNull(), // "chamber_pro" | "firm_enterprise"
+    billing_cycle: varchar("billing_cycle", { length: 20 }).default("yearly").notNull(), // "monthly" | "yearly"
+    amount: integer("amount").notNull(), // Amount in paise (e.g. 399900 = ₹3,999)
+    currency: varchar("currency", { length: 10 }).default("INR").notNull(),
+    status: varchar("status", { length: 50 }).default("created").notNull(), // "created" | "paid" | "failed"
+    receipt: varchar("receipt", { length: 100 }),
+    notes: text("notes"),
+    created_at: timestamp("created_at").defaultNow().notNull(),
+    updated_at: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    paymentOrderIdx: index("idx_payments_order").on(table.razorpay_order_id),
+    paymentChamberIdx: index("idx_payments_chamber").on(table.chamber_id),
+    paymentStatusIdx: index("idx_payments_status").on(table.status),
   })
 );
 

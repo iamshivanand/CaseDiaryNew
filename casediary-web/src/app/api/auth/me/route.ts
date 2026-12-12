@@ -14,6 +14,40 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    // Handle Demo account gracefully without querying PostgreSQL UUIDs
+    if (authUser.isDemo) {
+      return NextResponse.json({
+        success: true,
+        user: {
+          id: authUser.userId,
+          name: authUser.name,
+          email: authUser.email,
+          phone: authUser.phone || "+91 9876543210",
+          role: authUser.role,
+          barCouncilNumber: "D/1248/2012",
+          chamberAddress: "Chamber 402, Lawyers Chambers Block, Delhi High Court",
+        },
+        chamber: {
+          id: "demo-chamber-id",
+          name: "Rajesh Sharma Law Chambers",
+          plan_tier: "chamber_pro",
+          max_seats: 5,
+          plan_status: "active",
+          role: authUser.role,
+        },
+        memberships: [
+          {
+            role: authUser.role,
+            chamberId: "demo-chamber-id",
+            chamberName: "Rajesh Sharma Law Chambers",
+            planTier: "chamber_pro",
+            maxSeats: 5,
+            planStatus: "active",
+          },
+        ],
+      });
+    }
+
     const [user] = await pgDb
       .select({
         id: schema.users.id,
@@ -58,6 +92,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       success: true,
       user,
+      needsChamberSetup: !chamber,
       chamber: chamber
         ? {
             id: chamber.chamberId,

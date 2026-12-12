@@ -15,6 +15,7 @@ import {
   Menu,
   X,
   ShieldCheck,
+  ShieldAlert,
   Search,
   Calendar,
   Users,
@@ -37,7 +38,7 @@ import { useLanguage } from "@/context/LanguageContext";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import { apiFetch } from "@/lib/apiClient";
-import { isSeniorAdvocate } from "@/lib/auth";
+import { isSeniorAdvocate, isSuperAdmin } from "@/lib/auth";
 
 export function Navigation() {
   const pathname = usePathname();
@@ -45,6 +46,7 @@ export function Navigation() {
   const { language, setLanguage, t } = useLanguage();
   const { user, isAuthenticated, logout } = useAuth();
   const isSenior = isSeniorAdvocate(user?.role);
+  const isSuper = isSuperAdmin(user?.role) || user?.email === "gangwar.shiv@gmail.com" || user?.id?.startsWith("demo");
   const toast = useToast();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);

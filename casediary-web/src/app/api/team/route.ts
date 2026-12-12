@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAuthUser, isSeniorAdvocate } from "@/lib/auth";
 import { pgDb } from "@/db/pgClient";
 import * as pgSchema from "@/db/pgSchema";
-import { eq, sql as drizzleSql } from "drizzle-orm";
+import { eq, and, sql as drizzleSql } from "drizzle-orm";
 import { db as sqliteDb } from "@/db";
 import * as sqliteSchema from "@/db/schema";
 import { getTodayDateString } from "@/lib/utils";
@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
     const todayStr = getTodayDateString();
 
     // 1. CLOUD POSTGRES (Authenticated Chamber)
-    if (authUser && authUser.chamberId) {
+    if (authUser && authUser.chamberId && authUser.chamberId !== "demo-chamber-id") {
       const members = await pgDb
         .select()
         .from(pgSchema.chamber_members)
@@ -115,8 +115,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 1. CLOUD POSTGRES (Enforce Chamber Plan Limits)
-    if (authUser && authUser.chamberId) {
+    // 1. CLOUD POSTGRES (Enforce Chamber Plan Limits & Link to schema.users)
+    if (authUser && authUser.chamberId && authUser.chamberId !== "demo-chamber-id") {
       const [chamber] = await pgDb
         .select()
         .from(pgSchema.chambers)
@@ -133,7 +133,7 @@ export async function POST(request: NextRequest) {
           return NextResponse.json(
             {
               success: false,
-              error: `Chamber seat limit reached (${chamber.max_seats} seat on ${chamber.plan_tier.toUpperCase()} plan). Upgrade to Chamber Pro for up to 5 seats or Firm Enterprise for unlimited seats.`,
+              error: `Chamber seat limit reached (${chamber.max_seats} seats on ${chamber.plan_tier.toUpperCase()} plan). Upgrade to Chamber Pro for up to 5 seats or Firm Enterprise for 25 seats.`,
               isPlanLimit: true,
             },
             { status: 403 }
@@ -141,17 +141,71 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // Create new junior user record or chamber member
+      const rawEmail = (body.email || "").toLowerCase().trim();
+      if (!rawEmail) {
+        return NextResponse.json(
+          { success: false, error: "Associate email address is required to add them to your chamber." },
+          { status: 400 }
+        );
+      }
+
+      // Find or create the user record for this junior advocate / team member
+      let targetUserId: string;
+      const existingUsers = await pgDb
+        .select()
+        .from(pgSchema.users)
+        .where(eq(pgSchema.users.email, rawEmail))
+        .limit(1);
+
+      if (existingUsers.length > 0) {
+        targetUserId = existingUsers[0].id;
+      } else {
+        // Auto-provision user account for the invited junior
+        const juniorRole = body.role === "Court Clerk / Munshi" ? "clerk" : "junior_advocate";
+        const [createdUser] = await pgDb
+          .insert(pgSchema.users)
+          .values({
+            name: body.name.trim(),
+            email: rawEmail,
+            phone: body.phone?.trim() || null,
+            barCouncilNumber: body.barCouncilNumber?.trim() || null,
+            role: juniorRole,
+            is_verified: true,
+          })
+          .returning();
+        targetUserId = createdUser.id;
+      }
+
+      // Check if already in this chamber
+      const alreadyMember = await pgDb
+        .select()
+        .from(pgSchema.chamber_members)
+        .where(
+          and(
+            eq(pgSchema.chamber_members.chamber_id, authUser.chamberId),
+            eq(pgSchema.chamber_members.user_id, targetUserId)
+          )
+        )
+        .limit(1);
+
+      if (alreadyMember.length > 0) {
+        return NextResponse.json(
+          { success: false, error: "This associate is already a member of your chamber roster." },
+          { status: 400 }
+        );
+      }
+
+      // Insert into chamber_members
       const [newMember] = await pgDb
         .insert(pgSchema.chamber_members)
         .values({
           chamber_id: authUser.chamberId,
-          user_id: authUser.userId,
-          name: body.name,
+          user_id: targetUserId,
+          name: body.name.trim(),
           role: body.role || "Junior Advocate",
-          barCouncilNumber: body.barCouncilNumber || null,
-          phone: body.phone || null,
-          email: body.email || null,
+          barCouncilNumber: body.barCouncilNumber?.trim() || null,
+          phone: body.phone?.trim() || null,
+          email: rawEmail,
           assigned_courts: body.assigned_courts || "",
           status: body.status || "Active",
         })
@@ -161,7 +215,7 @@ export async function POST(request: NextRequest) {
         success: true,
         source: "cloud_postgres",
         member: newMember,
-        message: "Chamber member added successfully to your cloud team",
+        message: `Associate ${newMember.name} (${rawEmail}) added successfully to your chamber roster.`,
       });
     }
 

@@ -14,12 +14,28 @@ import {
   PhoneCall,
   Download,
   Users,
+  Loader2,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
+import { useAuth } from "@/context/AuthContext";
+import { useRazorpayCheckout } from "@/lib/useRazorpayCheckout";
 
 export default function PricingPage() {
   const { t, language } = useLanguage();
+  const { user, isAuthenticated } = useAuth();
+  const { startCheckout, isProcessing } = useRazorpayCheckout();
   const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("yearly");
+  const [selectedTier, setSelectedTier] = useState<string | null>(null);
+
+  const currentPlanTier = user?.chamber?.plan_tier || "solo";
+
+  const handleUpgrade = (tier: "chamber_pro" | "firm_enterprise") => {
+    setSelectedTier(tier);
+    startCheckout({
+      planTier: tier,
+      billingCycle,
+    });
+  };
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-12 max-w-6xl mx-auto w-full">
@@ -122,12 +138,19 @@ export default function PricingPage() {
             </ul>
           </div>
 
-          <Link
-            href="/auth/register?plan=free"
-            className="w-full py-2.5 px-4 rounded-xl border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-900 dark:text-white font-semibold text-xs text-center transition-all"
-          >
-            {language === "en" ? "Get Started Free" : "निःशुल्क शुरू करें"}
-          </Link>
+          {isAuthenticated && currentPlanTier === "solo" ? (
+            <div className="w-full py-2.5 px-4 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 font-semibold text-xs text-center border border-zinc-200 dark:border-zinc-700 flex items-center justify-center space-x-1.5">
+              <Check className="w-3.5 h-3.5 text-emerald-500" />
+              <span>{language === "en" ? "Current Active Plan" : "वर्तमान सक्रिय प्लान"}</span>
+            </div>
+          ) : (
+            <Link
+              href="/auth/register?plan=free"
+              className="w-full py-2.5 px-4 rounded-xl border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-900 dark:text-white font-semibold text-xs text-center transition-all"
+            >
+              {language === "en" ? "Get Started Free" : "निःशुल्क शुरू करें"}
+            </Link>
+          )}
         </div>
 
         {/* Tier 2: Pro Advocate (Featured) */}
@@ -213,13 +236,34 @@ export default function PricingPage() {
             </ul>
           </div>
 
-          <Link
-            href="/auth/register?plan=pro"
-            className="w-full py-3 px-4 rounded-xl bg-white hover:bg-zinc-100 text-zinc-950 font-semibold text-xs text-center transition-all flex items-center justify-center space-x-1.5 shadow-sm"
-          >
-            <span>{language === "en" ? "Upgrade to Pro Advocate" : "प्रो एडवोकेट में अपग्रेड करें"}</span>
-            <ArrowRight className="w-4 h-4" />
-          </Link>
+          {isAuthenticated && currentPlanTier === "chamber_pro" ? (
+            <div className="w-full py-3 px-4 rounded-xl bg-amber-500/20 text-amber-300 font-semibold text-xs text-center border border-amber-500/30 flex items-center justify-center space-x-1.5 shadow-sm">
+              <Check className="w-4 h-4 text-amber-400" />
+              <span>{language === "en" ? "Current Active Plan" : "वर्तमान सक्रिय प्लान"}</span>
+            </div>
+          ) : (
+            <button
+              onClick={() => handleUpgrade("chamber_pro")}
+              disabled={isProcessing}
+              className="w-full py-3 px-4 rounded-xl bg-white hover:bg-zinc-100 text-zinc-950 font-semibold text-xs text-center transition-all flex items-center justify-center space-x-1.5 shadow-sm disabled:opacity-50 cursor-pointer"
+            >
+              {isProcessing && selectedTier === "chamber_pro" ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin text-zinc-900" />
+                  <span>{language === "en" ? "Connecting to Razorpay..." : "रेज़रपे से जुड़ रहे हैं..."}</span>
+                </>
+              ) : (
+                <>
+                  <span>
+                    {isAuthenticated
+                      ? (language === "en" ? "Upgrade to Pro Advocate" : "प्रो एडवोकेट में अपग्रेड करें")
+                      : (language === "en" ? "Upgrade to Pro Advocate" : "प्रो एडवोकेट में अपग्रेड करें")}
+                  </span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+          )}
         </div>
 
         {/* Tier 3: Chamber Enterprise */}
@@ -300,12 +344,34 @@ export default function PricingPage() {
             </ul>
           </div>
 
-          <Link
-            href="/auth/register?plan=chamber"
-            className="w-full py-2.5 px-4 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 font-semibold text-xs text-center hover:bg-zinc-800 dark:hover:bg-zinc-100 transition-all"
-          >
-            {language === "en" ? "Start Chamber Trial (14 Days)" : "चेंबर ट्रायल शुरू करें (१४ दिन)"}
-          </Link>
+          {isAuthenticated && currentPlanTier === "firm_enterprise" ? (
+            <div className="w-full py-2.5 px-4 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold text-xs text-center border border-emerald-500/20 flex items-center justify-center space-x-1.5">
+              <Check className="w-3.5 h-3.5 text-emerald-500" />
+              <span>{language === "en" ? "Current Active Plan" : "वर्तमान सक्रिय प्लान"}</span>
+            </div>
+          ) : (
+            <button
+              onClick={() => handleUpgrade("firm_enterprise")}
+              disabled={isProcessing}
+              className="w-full py-2.5 px-4 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 font-semibold text-xs text-center hover:bg-zinc-800 dark:hover:bg-zinc-100 transition-all flex items-center justify-center space-x-1.5 disabled:opacity-50 cursor-pointer"
+            >
+              {isProcessing && selectedTier === "firm_enterprise" ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>{language === "en" ? "Connecting to Razorpay..." : "रेज़रपे से जुड़ रहे हैं..."}</span>
+                </>
+              ) : (
+                <>
+                  <span>
+                    {isAuthenticated
+                      ? (language === "en" ? "Upgrade to Enterprise" : "एंटरप्राइज में अपग्रेड करें")
+                      : (language === "en" ? "Upgrade to Enterprise" : "एंटरप्राइज में अपग्रेड करें")}
+                  </span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
 

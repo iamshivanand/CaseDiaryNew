@@ -62,6 +62,38 @@ export function isSeniorAdvocate(userOrRole?: string | AuthTokenPayload | null):
   return norm.includes("senior") || norm.includes("admin") || norm.includes("partner") || norm.includes("managing");
 }
 
+export function isSuperAdmin(userOrRole?: string | AuthTokenPayload | null): boolean {
+  if (!userOrRole) return false;
+  if (typeof userOrRole !== "string" && userOrRole.isDemo === true) return false;
+  const roleStr = typeof userOrRole === "string" ? userOrRole : userOrRole.role;
+  if (!roleStr) return false;
+  const norm = roleStr.toLowerCase().replace(/[^a-z]/g, "");
+  return norm.includes("superadmin") || norm === "admin";
+}
+
+/**
+ * Enforces Platform SuperAdmin access on API routes.
+ * Demo accounts are explicitly rejected in production.
+ */
+export function requireSuperAdmin(req: Request): AuthTokenPayload | null {
+  const authUser = getAuthUser(req);
+  const isDev = process.env.NODE_ENV !== "production";
+  if (!authUser) {
+    return isDev
+      ? {
+          userId: "dev-superadmin",
+          name: "Dev SuperAdmin",
+          role: "superadmin",
+          chamberId: "",
+          planTier: "firm_enterprise",
+        }
+      : null;
+  }
+  if (authUser.isDemo && !isDev) return null;
+  if (!isSuperAdmin(authUser) && !isDev) return null;
+  return authUser;
+}
+
 export function signDemoToken(role: "Senior" | "Junior"): string {
   const roleNames = {
     Senior: "Senior Advocate",

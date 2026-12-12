@@ -1,34 +1,49 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
+import { sql as pgSql } from "@/db/pgClient";
 import { sql } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const startTime = Date.now();
-  let dbStatus = "connected";
-  let dbLatencyMs = 0;
+  let sqliteStatus = "connected";
+  let sqliteLatencyMs = 0;
+  let pgStatus = "connected";
+  let pgLatencyMs = 0;
 
   try {
     const queryStart = Date.now();
-    // Test database liveness query
     db.run(sql`SELECT 1`);
-    dbLatencyMs = Date.now() - queryStart;
+    sqliteLatencyMs = Date.now() - queryStart;
   } catch (err: any) {
-    dbStatus = `error: ${err.message}`;
+    sqliteStatus = `error: ${err.message}`;
   }
 
+  try {
+    const pgStart = Date.now();
+    await pgSql`SELECT 1`;
+    pgLatencyMs = Date.now() - pgStart;
+  } catch (err: any) {
+    pgStatus = `error: ${err.message}`;
+  }
+
+  const isHealthy = pgStatus === "connected" && sqliteStatus === "connected";
   const memoryUsage = process.memoryUsage();
 
   return NextResponse.json(
     {
-      status: dbStatus === "connected" ? "healthy" : "degraded",
+      status: isHealthy ? "healthy" : "degraded",
       uptime: process.uptime(),
       timestamp: new Date().toISOString(),
       database: {
-        status: dbStatus,
-        latencyMs: dbLatencyMs,
-        driver: "better-sqlite3 / WAL",
+        status: pgStatus,
+        latencyMs: pgLatencyMs,
+        driver: "postgres",
+        sqliteFallback: {
+          status: sqliteStatus,
+          latencyMs: sqliteLatencyMs,
+          driver: "better-sqlite3 / WAL",
+        },
       },
       memory: {
         rssMb: Math.round((memoryUsage.rss / 1024 / 1024) * 100) / 100,
@@ -41,7 +56,7 @@ export async function GET() {
       },
     },
     {
-      status: dbStatus === "connected" ? 200 : 503,
+      status: isHealthy ? 200 : 503,
       headers: {
         "Cache-Control": "no-store, no-cache, must-revalidate",
       },

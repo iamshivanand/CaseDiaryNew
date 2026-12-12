@@ -13,6 +13,7 @@ export interface ChamberUser {
   email?: string;
   phone?: string;
   token?: string;
+  needsChamberSetup?: boolean;
   chamber?: {
     id: string;
     name: string;
@@ -83,6 +84,7 @@ interface AuthContextType {
     barCouncilNumber?: string;
     planTier?: string;
   }) => Promise<{ success: boolean; error?: string; user?: ChamberUser }>;
+  refreshProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -95,11 +97,39 @@ const AuthContext = createContext<AuthContextType>({
   loginWithCredentials: async () => ({ success: false }),
   loginWithGoogle: async () => ({ success: false }),
   registerChamber: async () => ({ success: false }),
+  refreshProfile: async () => {},
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<ChamberUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+
+  const refreshProfile = async () => {
+    try {
+      const res = await fetch("/api/auth/me");
+      const data = await res.json();
+      if (data.success && data.user) {
+        setUser((prev) => {
+          const updated: ChamberUser = {
+            ...(prev || {}),
+            ...data.user,
+            id: data.user.id,
+            name: data.user.name,
+            email: data.user.email,
+            phone: data.user.phone,
+            role: data.user.role === "senior_advocate" ? "Senior Advocate" : data.user.role,
+            needsChamberSetup: !!data.needsChamberSetup,
+            chamber: data.chamber || undefined,
+            plan: data.chamber?.plan_tier ? `${data.chamber.plan_tier.toUpperCase()} PLAN` : "SOLO PLAN",
+          };
+          localStorage.setItem("advocase_user", JSON.stringify(updated));
+          return updated;
+        });
+      }
+    } catch (err) {
+      console.warn("Failed to refresh user profile:", err);
+    }
+  };
 
   const syncSession = () => {
     if (typeof window === "undefined") return;
@@ -115,6 +145,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Clear any legacy client-accessible cookie to favor server-side HttpOnly cookie
         document.cookie = `advocase_token=; path=/; max-age=0; SameSite=Lax`;
         document.cookie = `advocase_session=true; path=/; max-age=2592000; SameSite=Lax`;
+
+        // Silently sync latest chamber state
+        refreshProfile();
       } else {
         setUser(null);
         document.cookie = `advocase_token=; path=/; max-age=0; SameSite=Lax`;
@@ -339,6 +372,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loginWithCredentials,
         loginWithGoogle,
         registerChamber,
+        refreshProfile,
       }}
     >
       {children}

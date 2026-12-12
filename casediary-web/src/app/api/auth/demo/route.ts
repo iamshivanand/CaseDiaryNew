@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { signDemoToken } from "@/lib/auth";
 
-export const DEMO_PROFILES: Record<
+const DEMO_PROFILES: Record<
   "Senior" | "Junior",
   {
     id: string;

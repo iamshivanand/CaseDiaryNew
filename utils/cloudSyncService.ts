@@ -1,17 +1,33 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
+import Constants from "expo-constants";
 import { getDb } from "../DataBase/connection";
 import { getCases } from "../DataBase";
 
-// Auto-detect host URL for Android Emulator (10.0.2.2) vs Web/iOS (localhost)
-const DEFAULT_API_URL =
-  Platform.OS === "android"
-    ? "http://10.0.2.2:3000"
-    : "http://localhost:3000";
-
+// Auto-detect host URL:
+// 1. AsyncStorage custom override (@custom_api_url)
+// 2. EXPO_PUBLIC_API_URL environment variable if set
+// 3. Expo packager host URI (e.g. 192.168.1.5 when running on device via LAN)
+// 4. Default Android emulator loopback (10.0.2.2) vs Web/iOS (localhost)
 export const getApiBaseUrl = async (): Promise<string> => {
   const customUrl = await AsyncStorage.getItem("@custom_api_url");
-  return customUrl || DEFAULT_API_URL;
+  if (customUrl) return customUrl;
+
+  if (process.env.EXPO_PUBLIC_API_URL) {
+    return process.env.EXPO_PUBLIC_API_URL;
+  }
+
+  const hostUri = Constants.expoConfig?.hostUri || (Constants as any).manifest?.debuggerHost;
+  if (hostUri) {
+    const host = hostUri.split(":")[0];
+    if (host && host !== "localhost" && host !== "127.0.0.1") {
+      return `http://${host}:3000`;
+    }
+  }
+
+  return Platform.OS === "android"
+    ? "http://10.0.2.2:3000"
+    : "http://localhost:3000";
 };
 
 export interface AuthResponse {
@@ -60,6 +76,11 @@ export async function loginAdvocate(
         await AsyncStorage.setItem("@chamber_id", data.chamber.id);
         await AsyncStorage.setItem("@chamber_name", data.chamber.name);
         await AsyncStorage.setItem("@plan_tier", data.chamber.plan_tier);
+
+        const isPaid =
+          data.chamber.plan_tier === "chamber_pro" ||
+          data.chamber.plan_tier === "firm_enterprise";
+        await AsyncStorage.setItem("@user_is_premium", isPaid ? "true" : "false");
       }
 
       // Automatically link offline local cases to this user
@@ -106,6 +127,11 @@ export async function loginAdvocateWithGoogle(
         await AsyncStorage.setItem("@chamber_id", data.chamber.id);
         await AsyncStorage.setItem("@chamber_name", data.chamber.name);
         await AsyncStorage.setItem("@plan_tier", data.chamber.plan_tier);
+
+        const isPaid =
+          data.chamber.plan_tier === "chamber_pro" ||
+          data.chamber.plan_tier === "firm_enterprise";
+        await AsyncStorage.setItem("@user_is_premium", isPaid ? "true" : "false");
       }
 
       await claimUnassignedLocalCases(data.user.id);
@@ -155,6 +181,11 @@ export async function registerAdvocate(payload: {
         await AsyncStorage.setItem("@chamber_id", data.chamber.id);
         await AsyncStorage.setItem("@chamber_name", data.chamber.name);
         await AsyncStorage.setItem("@plan_tier", data.chamber.plan_tier);
+
+        const isPaid =
+          data.chamber.plan_tier === "chamber_pro" ||
+          data.chamber.plan_tier === "firm_enterprise";
+        await AsyncStorage.setItem("@user_is_premium", isPaid ? "true" : "false");
       }
 
       // Link any existing offline cases created before registration
@@ -241,5 +272,6 @@ export async function logoutAdvocate(): Promise<void> {
     "@chamber_id",
     "@chamber_name",
     "@plan_tier",
+    "@user_is_premium",
   ]);
 }

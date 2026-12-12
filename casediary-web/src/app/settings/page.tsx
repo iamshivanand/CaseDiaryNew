@@ -17,6 +17,9 @@ import {
   Monitor,
   LogOut,
   Lock,
+  Zap,
+  CreditCard,
+  ArrowRight,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { ChamberAuthGuard } from "@/components/ChamberAuthGuard";
@@ -347,6 +350,77 @@ export default function ChamberSettingsPage() {
           </button>
         </div>
       </form>
+
+      {/* Chamber Plan & Subscription Billing */}
+      <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 shadow-xs p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100 flex items-center space-x-2">
+              <Zap className="w-4 h-4 text-amber-500 fill-amber-500" />
+              <span>{language === "en" ? "Chamber Subscription & Plan Tier" : "चेंबर सदस्यता एवं प्लान"}</span>
+            </h2>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-xl">
+              {language === "en"
+                ? "Manage your active chamber plan tier, associate seat allocations, and Razorpay billing renewals."
+                : "अपने सक्रिय चेंबर प्लान, सहयोगी सीट आवंटन, और रेज़रपे बिलिंग नवीनीकरण का प्रबंधन करें।"}
+            </p>
+          </div>
+          <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 shrink-0">
+            <Zap className="w-3.5 h-3.5 fill-amber-500" />
+            <span>{user?.plan || "SOLO PLAN"}</span>
+          </span>
+        </div>
+
+        <div className="pt-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/60 dark:border-zinc-700/60 space-y-1">
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+              {language === "en" ? "Chamber Tier" : "चेंबर श्रेणी"}
+            </div>
+            <div className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+              {user?.chamber?.plan_tier === "firm_enterprise"
+                ? "Chamber Enterprise"
+                : user?.chamber?.plan_tier === "chamber_pro"
+                ? "Pro Advocate"
+                : "Solo Starter"}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/60 dark:border-zinc-700/60 space-y-1">
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+              {language === "en" ? "Associate Seat Quota" : "सहयोगी सीट कोटा"}
+            </div>
+            <div className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+              {user?.chamber?.max_seats ? `${user.chamber.max_seats} Seats Available` : "1 Seat (Solo)"}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/60 dark:border-zinc-700/60 space-y-1">
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+              {language === "en" ? "Payment Gateway" : "भुगतान गेटवे"}
+            </div>
+            <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 flex items-center space-x-1.5">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Razorpay Verified</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="pt-2 flex items-center justify-between border-t border-zinc-100 dark:border-zinc-800">
+          <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+            {language === "en"
+              ? "All payments are secured via Razorpay 256-bit SSL encryption (UPI, RuPay, Cards)."
+              : "सभी भुगतान रेज़रपे २५६-बिट एसएसएल एन्क्रिप्शन (UPI, RuPay, कार्ड) द्वारा सुरक्षित हैं।"}
+          </div>
+          <Link
+            href="/pricing"
+            className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-zinc-950 font-semibold text-xs transition-all flex items-center space-x-1.5 shadow-xs"
+          >
+            <CreditCard className="w-3.5 h-3.5" />
+            <span>{language === "en" ? "View Plans & Upgrade" : "प्लान देखें व अपग्रेड करें"}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+      </div>
 
       {/* Chamber Session Security & Sign Out Section */}
       <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 shadow-xs p-6 space-y-4">

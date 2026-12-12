@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import path from "path";
 
 const securityHeaders = [
   {
@@ -29,7 +30,23 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  outputFileTracingRoot: path.join(__dirname, "../"),
   serverExternalPackages: ["better-sqlite3"],
+  allowedDevOrigins: [
+    "localhost:3000",
+    "127.0.0.1:3000",
+    "192.168.1.8:3000",
+    "192.168.1.8",
+    "10.44.108.231:3000",
+    "10.44.108.231",
+    "10.92.45.231:3000",
+    "10.92.45.231",
+    "192.168.1.5:3000",
+    "192.168.1.5",
+  ],
+  experimental: {
+    cpus: 1,
+  },
   async headers() {
     return [
       {
