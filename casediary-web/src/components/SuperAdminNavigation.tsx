@@ -20,6 +20,7 @@ import {
   X,
   Activity,
   HardDrive,
+  HeartHandshake,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { ThemeToggle } from "./ThemeToggle";
@@ -73,6 +74,13 @@ export function SuperAdminNavigation() {
       icon: BellRing,
       color: "text-rose-500 dark:text-rose-400",
       description: "In-App Notice Broadcast",
+    },
+    {
+      id: "community",
+      label: "Community & Aid",
+      icon: HeartHandshake,
+      color: "text-amber-500 dark:text-amber-400",
+      description: "Aid Approvals, Polls & UPI",
     },
   ];
 

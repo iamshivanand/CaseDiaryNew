@@ -16,6 +16,7 @@ const DEMO_PROFILES: Record<
       name: string;
       plan_tier: string;
       max_seats: number;
+      plan_status: string;
     };
   }
 > = {
@@ -32,6 +33,7 @@ const DEMO_PROFILES: Record<
       name: "Rajesh Sharma Law Chambers",
       plan_tier: "chamber_pro",
       max_seats: 5,
+      plan_status: "active",
     },
   },
   Junior: {
@@ -47,6 +49,7 @@ const DEMO_PROFILES: Record<
       name: "Rajesh Sharma Law Chambers",
       plan_tier: "chamber_pro",
       max_seats: 5,
+      plan_status: "active",
     },
   },
 };

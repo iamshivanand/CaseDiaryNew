@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 
@@ -22,6 +22,14 @@ export function QueryProvider({ children }: { children: React.ReactNode }) {
         },
       })
   );
+
+  useEffect(() => {
+    const handleAuthChanged = () => {
+      queryClient.clear();
+    };
+    window.addEventListener("advocase:auth-changed", handleAuthChanged);
+    return () => window.removeEventListener("advocase:auth-changed", handleAuthChanged);
+  }, [queryClient]);
 
   return (
     <QueryClientProvider client={queryClient}>

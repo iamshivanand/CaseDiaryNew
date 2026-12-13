@@ -83,6 +83,7 @@ import { CourtPageRuler, RulerUnit, formatUnitVal } from "./CourtPageRuler";
 import { useLanguage } from "@/context/LanguageContext";
 import { useAuth } from "@/context/AuthContext";
 import { ThemeToggle } from "../ThemeToggle";
+import { apiFetch } from "@/lib/apiClient";
 import FontSize from "./extensions/FontSizeExtension";
 import LineHeight from "./extensions/LineHeightExtension";
 import HindiInputExtension from "./extensions/HindiInputExtension";
@@ -99,6 +100,7 @@ import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
 
 interface CaseItem {
   id: number;
+  uniqueId?: string;
   CaseTitle: string;
   ClientName?: string;
   OppositeParty?: string;
@@ -345,10 +347,17 @@ export default function LegalTipTapEditor({
   // Check for auto-saved crash recovery draft on key change
   useEffect(() => {
     const cached = draftStore.getDraft(draftStorageKey);
-    if (cached?.content) {
-      setPendingRecoveredDraft(cached);
-    }
+    setPendingRecoveredDraft(cached?.content ? cached : null);
   }, [draftStorageKey]);
+
+  // Clean up pending autosave timer on unmount
+  useEffect(() => {
+    return () => {
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+      }
+    };
+  }, []);
 
   // Debounced Auto-Save to Zustand Store (with persist)
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -609,7 +618,7 @@ export default function LegalTipTapEditor({
 
   // Fetch Cases on Mount
   useEffect(() => {
-    fetch("/api/cases")
+    apiFetch("/api/cases")
       .then((res) => res.json())
       .then((data) => {
         if (data.success && data.cases) {
@@ -948,8 +957,39 @@ export default function LegalTipTapEditor({
     },
   });
 
+  const skipNextTemplateRegenRef = useRef(false);
+
+  // Load saved draft when ?draft_id= is provided
+  useEffect(() => {
+    if (!initialDraftId || !editor) return;
+    let cancelled = false;
+    apiFetch(`/api/drafts?id=${encodeURIComponent(initialDraftId)}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (cancelled || !data.success || !data.draft) return;
+        const d = data.draft;
+        skipNextTemplateRegenRef.current = true;
+        setCurrentDraftId(d.id);
+        if (d.title) setDraftTitle(d.title);
+        if (d.template_type) setSelectedTemplate(d.template_type);
+        if (d.case_id) setSelectedCaseId(String(d.case_id));
+        if (d.html_content) {
+          editor.commands.setContent(d.html_content);
+        }
+        setIsEditorDirty(false);
+      })
+      .catch((err) => console.error("Error loading saved draft:", err));
+    return () => {
+      cancelled = true;
+    };
+  }, [initialDraftId, editor]);
+
   // Re-generate content when template or case selection changes
   useEffect(() => {
+    if (skipNextTemplateRegenRef.current) {
+      skipNextTemplateRegenRef.current = false;
+      return;
+    }
     if (editor) {
       const newHtml = getTemplateContent(selectedTemplate, activeCase);
       editor.commands.setContent(newHtml);
@@ -1036,7 +1076,7 @@ export default function LegalTipTapEditor({
     setSaveStatus("Generating Word Doc...");
 
     try {
-      const res = await fetch("/api/drafts/export", {
+      const res = await apiFetch("/api/drafts/export", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1307,26 +1347,26 @@ export default function LegalTipTapEditor({
 
       const fullPayload = layoutComment + htmlContent;
 
-      const res = await fetch("/api/drafts", {
+      const res = await apiFetch("/api/drafts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: currentDraftId || undefined,
           case_id: activeCase?.id || null,
+          case_unique_id: activeCase?.uniqueId || null,
           case_title: activeCase?.CaseTitle || null,
           client_name: activeCase?.ClientName || null,
           case_number: activeCase?.case_number || null,
           title: draftTitle || "Untitled Legal Draft",
           template_type: selectedTemplate,
           html_content: fullPayload,
-          author_name: user?.name || "Adv. Rajesh Sharma",
+          author_name: user?.name || "Advocate",
           author_role: user?.role || "Senior Advocate",
-          chamber_id: "delhi_main_chamber",
         }),
       });
 
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         if (data.draft?.id) {
           setCurrentDraftId(data.draft.id);
         }
@@ -1474,7 +1514,7 @@ export default function LegalTipTapEditor({
 
     const fullPayload = layoutComment + htmlContent;
 
-    const res = await fetch("/api/drafts", {
+    const res = await apiFetch("/api/drafts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1484,14 +1524,13 @@ export default function LegalTipTapEditor({
         template_description: meta.description,
         is_custom_template: 1,
         html_content: fullPayload,
-        author_name: user?.name || "Adv. Rajesh Sharma",
+        author_name: user?.name || "Advocate",
         author_role: user?.role || "Senior Advocate",
-        chamber_id: "delhi_main_chamber",
       }),
     });
 
     const data = await res.json();
-    if (!data.success) {
+    if (!res.ok || !data.success) {
       throw new Error(data.error || "Failed to save template");
     }
 
@@ -1521,6 +1560,7 @@ export default function LegalTipTapEditor({
         setShowCommentsRail={setShowCommentsRail}
         commentsCount={comments.length}
         handleCourtPrint={handleCourtPrint}
+        handleExportWord={handleExportWord}
         setShowSnapshotsDrawer={setShowSnapshotsDrawer}
         setShowFindReplace={setShowFindReplace}
         setShowWhatsAppModal={setShowWhatsAppModal}

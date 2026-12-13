@@ -1,7 +1,23 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import crypto from "crypto";
+
+const revokedTokenHashes = new Set<string>();
+
+export function revokeTokenHash(tokenHash: string): void {
+  if (tokenHash) {
+    revokedTokenHashes.add(tokenHash);
+  }
+}
+
+export function hashAuthToken(token: string): string {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
 
 const getJwtSecret = (): string => {
+  if (typeof window !== "undefined") {
+    throw new Error("JWT_SECRET cannot be accessed in browser context.");
+  }
   const secret = process.env.JWT_SECRET;
   if (!secret) {
     if (process.env.NODE_ENV === "production") {
@@ -13,8 +29,6 @@ const getJwtSecret = (): string => {
   }
   return secret;
 };
-
-const JWT_SECRET = getJwtSecret();
 
 export interface AuthTokenPayload {
   userId: string;
@@ -43,12 +57,15 @@ export function signAuthToken(
   payload: AuthTokenPayload,
   expiresIn: string = "30d"
 ): string {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: expiresIn as any });
+  return jwt.sign(payload, getJwtSecret(), { expiresIn: expiresIn as any });
 }
 
 export function verifyAuthToken(token: string): AuthTokenPayload | null {
   try {
-    return jwt.verify(token, JWT_SECRET) as AuthTokenPayload;
+    if (revokedTokenHashes.has(hashAuthToken(token))) {
+      return null;
+    }
+    return jwt.verify(token, getJwtSecret()) as AuthTokenPayload;
   } catch (err) {
     return null;
   }
@@ -73,24 +90,12 @@ export function isSuperAdmin(userOrRole?: string | AuthTokenPayload | null): boo
 
 /**
  * Enforces Platform SuperAdmin access on API routes.
- * Demo accounts are explicitly rejected in production.
+ * Requires a valid non-demo JWT with SuperAdmin role in all environments.
  */
 export function requireSuperAdmin(req: Request): AuthTokenPayload | null {
   const authUser = getAuthUser(req);
-  const isDev = process.env.NODE_ENV !== "production";
-  if (!authUser) {
-    return isDev
-      ? {
-          userId: "dev-superadmin",
-          name: "Dev SuperAdmin",
-          role: "superadmin",
-          chamberId: "",
-          planTier: "firm_enterprise",
-        }
-      : null;
-  }
-  if (authUser.isDemo && !isDev) return null;
-  if (!isSuperAdmin(authUser) && !isDev) return null;
+  if (!authUser || authUser.isDemo) return null;
+  if (!isSuperAdmin(authUser)) return null;
   return authUser;
 }
 

@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { ChamberAuthGuard } from "@/components/ChamberAuthGuard";
 import { useLanguage } from "@/context/LanguageContext";
+import { apiFetch } from "@/lib/apiClient";
 
 export default function SyncHubPage() {
   const { t, language } = useLanguage();
@@ -40,11 +41,20 @@ export default function SyncHubPage() {
     setExporting(true);
     setMessage(null);
     try {
-      const res = await fetch("/api/sync");
+      const res = await apiFetch("/api/sync");
       const json = await res.json();
       if (!json.success) throw new Error(json.error || "Export failed");
 
-      const blob = new Blob([JSON.stringify(json.backup, null, 2)], {
+      const exportPayload = json.backup || {
+        app: "Advocase CaseDiary Cloud",
+        exportVersion: "2.0",
+        syncedAt: json.syncedAt || new Date().toISOString(),
+        cases: json.cases || [],
+        timeline: json.timeline || [],
+        drafts: json.drafts || [],
+      };
+
+      const blob = new Blob([JSON.stringify(exportPayload, null, 2)], {
         type: "application/json",
       });
       const url = URL.createObjectURL(blob);
@@ -101,7 +111,7 @@ export default function SyncHubPage() {
     setMessage(null);
     try {
       const parsed = JSON.parse(importText);
-      const res = await fetch("/api/sync", {
+      const res = await apiFetch("/api/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(parsed),

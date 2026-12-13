@@ -6,10 +6,17 @@ import { db as sqliteDb } from "@/db";
 import * as sqliteSchema from "@/db/schema";
 import { eq, asc, desc, and } from "drizzle-orm";
 import { getTodayDateString } from "@/lib/utils";
+import { decryptText } from "@/lib/crypto";
 
 export async function GET(request: NextRequest) {
   try {
     const authUser = getAuthUser(request);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized. Authentication required." },
+        { status: 401 }
+      );
+    }
     const { searchParams } = new URL(request.url);
     const date = searchParams.get("date") || getTodayDateString();
 
@@ -44,7 +51,12 @@ export async function GET(request: NextRequest) {
       const dateAssignments = await pgDb
         .select()
         .from(pgSchema.case_assignments)
-        .where(eq(pgSchema.case_assignments.duty_date, date));
+        .where(
+          and(
+            eq(pgSchema.case_assignments.chamber_id, authUser.chamberId),
+            eq(pgSchema.case_assignments.duty_date, date)
+          )
+        );
 
       const assignmentsMap = new Map(
         dateAssignments.map((a) => [a.case_unique_id, a])
@@ -59,6 +71,7 @@ export async function GET(request: NextRequest) {
 
         return {
           ...c,
+          CaseNotes: decryptText(c.CaseNotes),
           assignedMember: c.assigned_member_id
             ? membersMap.get(c.assigned_member_id) || null
             : null,

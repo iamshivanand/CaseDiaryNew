@@ -4,7 +4,8 @@ import { pgDb } from "@/db/pgClient";
 import * as pgSchema from "@/db/pgSchema";
 import { eq, and } from "drizzle-orm";
 import { verifyRazorpaySignature } from "@/lib/razorpay";
-import { PLANS } from "@/lib/plans";
+import { PLANS, PlanTierId } from "@/lib/plans";
+import { getLivePlanById } from "@/lib/plansServer";
 
 export async function POST(req: NextRequest) {
   try {
@@ -21,8 +22,8 @@ export async function POST(req: NextRequest) {
       razorpay_order_id,
       razorpay_payment_id,
       razorpay_signature,
-      planTier = "chamber_pro",
-      billingCycle = "yearly",
+      planTier: bodyPlanTier = "chamber_pro",
+      billingCycle: bodyBillingCycle = "yearly",
     } = body;
 
     if (!razorpay_order_id || !razorpay_payment_id) {
@@ -36,9 +37,9 @@ export async function POST(req: NextRequest) {
     if (authUser.isDemo || razorpay_order_id.startsWith("order_demo_")) {
       return NextResponse.json({
         success: true,
-        message: `Demo chamber successfully upgraded to ${PLANS[planTier as "chamber_pro"]?.name || "Pro"}!`,
-        planTier,
-        billingCycle,
+        message: `Demo chamber successfully upgraded to ${PLANS[bodyPlanTier as "chamber_pro"]?.name || "Pro"}!`,
+        planTier: bodyPlanTier,
+        billingCycle: bodyBillingCycle,
         isDemo: true,
       });
     }
@@ -61,7 +62,45 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 3. Mark payment as paid in database
+    // 3. Look up authoritative payment order in DB (never trust client-supplied planTier/billingCycle)
+    const [paymentRecord] = await pgDb
+      .select()
+      .from(pgSchema.chamber_payments)
+      .where(eq(pgSchema.chamber_payments.razorpay_order_id, razorpay_order_id))
+      .limit(1);
+
+    if (!paymentRecord) {
+      return NextResponse.json(
+        { success: false, error: "Payment order record not found." },
+        { status: 404 }
+      );
+    }
+
+    if (authUser.chamberId && paymentRecord.chamber_id && paymentRecord.chamber_id !== authUser.chamberId) {
+      return NextResponse.json(
+        { success: false, error: "Forbidden: Payment order does not belong to your chamber." },
+        { status: 403 }
+      );
+    }
+
+    const planTier = (
+      ["solo", "chamber_pro", "firm_enterprise"].includes(paymentRecord.plan_tier)
+        ? paymentRecord.plan_tier
+        : "solo"
+    ) as PlanTierId;
+    const billingCycle = paymentRecord.billing_cycle === "yearly" ? "yearly" : "monthly";
+    const selectedPlan = await getLivePlanById(planTier);
+
+    if (paymentRecord.status === "paid") {
+      return NextResponse.json({
+        success: true,
+        message: `Payment already verified for ${selectedPlan.name}.`,
+        planTier,
+        billingCycle,
+      });
+    }
+
+    // 4. Mark payment as paid in database
     await pgDb
       .update(pgSchema.chamber_payments)
       .set({
@@ -70,9 +109,9 @@ export async function POST(req: NextRequest) {
         status: "paid",
         updated_at: new Date(),
       })
-      .where(eq(pgSchema.chamber_payments.razorpay_order_id, razorpay_order_id));
+      .where(eq(pgSchema.chamber_payments.id, paymentRecord.id));
 
-    // 4. Calculate subscription expiry
+    // 5. Calculate subscription expiry
     const now = new Date();
     const expiryDate = new Date();
     if (billingCycle === "yearly") {
@@ -81,10 +120,8 @@ export async function POST(req: NextRequest) {
       expiryDate.setDate(now.getDate() + 30);
     }
 
-    const selectedPlan = PLANS[planTier as "chamber_pro" | "firm_enterprise"] || PLANS.chamber_pro;
-
-    // 5. Upgrade the Chamber
-    const chamberId = authUser.chamberId;
+    // 6. Upgrade the Chamber
+    const chamberId = paymentRecord.chamber_id || authUser.chamberId;
     if (chamberId) {
       await pgDb
         .update(pgSchema.chambers)
@@ -99,14 +136,14 @@ export async function POST(req: NextRequest) {
         .where(eq(pgSchema.chambers.id, chamberId));
     }
 
-    // 6. Generate refreshed session token with updated planTier
+    // 7. Generate refreshed session token with updated planTier
     const refreshedToken = signAuthToken({
       userId: authUser.userId,
       email: authUser.email,
       phone: authUser.phone,
       name: authUser.name,
       role: authUser.role,
-      chamberId: authUser.chamberId,
+      chamberId: chamberId || authUser.chamberId,
       planTier: planTier,
     });
 

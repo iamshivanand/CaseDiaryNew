@@ -30,9 +30,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (!payload.chamberId) {
+    if (!payload.chamberId || payload.chamberId === "demo-chamber-id") {
       return NextResponse.json(
-        { success: false, error: "Active chamber identifier not found in advocate session." },
+        { success: false, error: "Active paid chamber session required to generate chamber invitations." },
         { status: 400 }
       );
     }
@@ -59,9 +59,20 @@ export async function POST(req: NextRequest) {
 
     const chamber = chamberResult[0];
 
-    // Current member count
+    if (chamber.plan_status !== "active") {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Your chamber subscription is not active. Please complete payment before inviting associates.",
+          isPlanLimit: true,
+        },
+        { status: 403 }
+      );
+    }
+
+    // Current unique active member count
     const memberCountRes = await pgDb
-      .select({ count: sql<number>`count(*)` })
+      .select({ count: sql<number>`count(distinct ${schema.chamber_members.user_id})` })
       .from(schema.chamber_members)
       .where(
         and(
@@ -81,6 +92,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const remainingSeats = Math.max(1, chamber.max_seats - currentMembers);
+    const requestedUses = Math.max(1, Number(max_uses) || 1);
+    const safeMaxUses = Math.min(requestedUses, remainingSeats);
+
     // Generate unique token
     const inviteToken = crypto.randomBytes(24).toString("hex");
     const expiresAt = new Date();
@@ -95,18 +110,20 @@ export async function POST(req: NextRequest) {
         invite_token: inviteToken,
         target_email: target_email?.trim() || null,
         target_phone: target_phone?.trim() || null,
-        max_uses: Number(max_uses) || 1,
+        max_uses: safeMaxUses,
         used_count: 0,
         expires_at: expiresAt,
         status: "active",
       })
       .returning();
 
-    // Determine base URL
+    // Determine base URL from Host header so invite links never show 0.0.0.0
+    const hostHeader = req.headers.get("host");
+    const proto = req.headers.get("x-forwarded-proto") || (req.nextUrl.protocol ? req.nextUrl.protocol.replace(":", "") : "http");
     const origin =
-      req.nextUrl.origin ||
-      process.env.NEXT_PUBLIC_APP_URL ||
-      "http://localhost:3000";
+      hostHeader && !hostHeader.startsWith("0.0.0.0")
+        ? `${proto}://${hostHeader}`
+        : process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin || "http://localhost:3000";
 
     const joinUrl = `${origin}/auth/join?token=${inviteToken}`;
     const qrCodeDataUrl = await generateQRCodeDataUrl(joinUrl, { width: 340 });

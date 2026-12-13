@@ -5,6 +5,7 @@ import * as pgSchema from "@/db/pgSchema";
 import { db as sqliteDb } from "@/db";
 import * as sqliteSchema from "@/db/schema";
 import { eq, desc, and, sql } from "drizzle-orm";
+import { encryptText, decryptText } from "@/lib/crypto";
 
 interface Params {
   params: Promise<{ id: string }>;
@@ -13,6 +14,12 @@ interface Params {
 export async function GET(request: NextRequest, { params }: Params) {
   try {
     const authUser = getAuthUser(request);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized. Authentication required." },
+        { status: 401 }
+      );
+    }
     const { id } = await params;
     const caseId = Number(id);
 
@@ -80,8 +87,11 @@ export async function GET(request: NextRequest, { params }: Params) {
       return NextResponse.json({
         success: true,
         source: "cloud_postgres",
-        case: foundCase,
-        timeline,
+        case: { ...foundCase, CaseNotes: decryptText(foundCase.CaseNotes) },
+        timeline: timeline.map((t) => ({
+          ...t,
+          notes: t.notes ? decryptText(t.notes) : t.notes,
+        })),
         documents,
         assignments,
       });
@@ -162,7 +172,26 @@ export async function PUT(request: NextRequest, { params }: Params) {
     }
     const { id } = await params;
     const caseId = Number(id);
+    if (!Number.isInteger(caseId) || caseId <= 0) {
+      return NextResponse.json(
+        { success: false, error: "Invalid case ID" },
+        { status: 400 }
+      );
+    }
     const body = await request.json();
+
+    const feeFields = ["total_fee", "fee_paid", "date_fee", "date_fee_collected", "date_fee_paid"] as const;
+    for (const field of feeFields) {
+      if (body[field] !== undefined && body[field] !== null && body[field] !== "") {
+        const val = Number(body[field]);
+        if (!Number.isFinite(val) || val < 0) {
+          return NextResponse.json(
+            { success: false, error: `${field} must be a valid non-negative number.` },
+            { status: 400 }
+          );
+        }
+      }
+    }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 1. CLOUD POSTGRESQL (Authenticated Chamber)
@@ -222,7 +251,7 @@ export async function PUT(request: NextRequest, { params }: Params) {
           date_fee_collected: body.date_fee_collected !== undefined ? Number(body.date_fee_collected) : existingCase.date_fee_collected,
           date_fee_paid: body.date_fee_paid !== undefined ? Number(body.date_fee_paid) : existingCase.date_fee_paid,
           CaseDescription: body.CaseDescription !== undefined ? body.CaseDescription : existingCase.CaseDescription,
-          CaseNotes: body.CaseNotes !== undefined ? body.CaseNotes : existingCase.CaseNotes,
+          CaseNotes: body.CaseNotes !== undefined ? encryptText(body.CaseNotes) : existingCase.CaseNotes,
           updated_at: new Date(),
         })
         .where(
@@ -236,7 +265,7 @@ export async function PUT(request: NextRequest, { params }: Params) {
       return NextResponse.json({
         success: true,
         source: "cloud_postgres",
-        case: updatedCase,
+        case: { ...updatedCase, CaseNotes: decryptText(updatedCase.CaseNotes) },
         message: "Case successfully updated",
       });
     }
@@ -317,13 +346,19 @@ export async function PUT(request: NextRequest, { params }: Params) {
 export async function DELETE(request: NextRequest, { params }: Params) {
   try {
     const authUser = getAuthUser(request);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized. Authentication required." },
+        { status: 401 }
+      );
+    }
     const { id } = await params;
     const caseId = Number(id);
 
-    if (!authUser) {
+    if (!Number.isInteger(caseId) || caseId <= 0) {
       return NextResponse.json(
-        { success: false, error: "Unauthorized. Authentication token required." },
-        { status: 401 }
+        { success: false, error: "Invalid case ID" },
+        { status: 400 }
       );
     }
 

@@ -4,7 +4,9 @@ import { generateWhatsAppHearingUpdate } from "@/lib/whatsapp";
 import { getTodayDateString } from "@/lib/utils";
 import { useLanguage } from "@/context/LanguageContext";
 import { useToast } from "@/context/ToastContext";
+import { useAuth } from "@/context/AuthContext";
 import { apiFetch } from "@/lib/apiClient";
+import { useQueryClient } from "@tanstack/react-query";
 
 interface HearingUpdateModalProps {
   isOpen: boolean;
@@ -27,6 +29,8 @@ interface HearingUpdateModalProps {
 export function HearingUpdateModal({ isOpen, onClose, caseItem, onSuccess }: HearingUpdateModalProps) {
   const { t, language } = useLanguage();
   const toast = useToast();
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
   const [hearingDate, setHearingDate] = useState("");
   const [nextDate, setNextDate] = useState("");
   const [isReserved, setIsReserved] = useState(false);
@@ -63,7 +67,7 @@ export function HearingUpdateModal({ isOpen, onClose, caseItem, onSuccess }: Hea
       : nextDate || (language === "en" ? "[Next Date]" : "[अगली तारीख]"),
     stage: stage || (language === "en" ? "[Purpose/Stage]" : "[प्रयोजन/चरण]"),
     notes: notes || (language === "en" ? "[Court notes]" : "[अदालती आदेश]"),
-    advocateName: language === "en" ? "Adv. Rajesh Sharma" : "अधिवक्ता राजेश शर्मा",
+    advocateName: user?.name || (language === "en" ? "Advocate" : "अधिवक्ता"),
     phone: caseItem.ClientContactNumber,
   });
 
@@ -99,6 +103,9 @@ export function HearingUpdateModal({ isOpen, onClose, caseItem, onSuccess }: Hea
       if (!data.success) {
         throw new Error(data.error || "Failed to record hearing");
       }
+
+      queryClient.invalidateQueries({ queryKey: ["cases"] });
+      queryClient.invalidateQueries({ queryKey: ["stats"] });
 
       if (openWhatsApp) {
         const phone = (caseItem.ClientContactNumber || "").replace(/[^0-9]/g, "");

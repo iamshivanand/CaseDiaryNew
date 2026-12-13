@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { apiFetch } from "@/lib/apiClient";
 import {
   FileText,
   Calendar,
@@ -56,7 +57,7 @@ export default function DossierSplitPane({
   useEffect(() => {
     if (activeCase?.id) {
       setLoadingTimeline(true);
-      fetch(`/api/cases/${activeCase.id}/timeline`)
+      apiFetch(`/api/cases/${activeCase.id}/timeline`)
         .then((res) => res.json())
         .then((data) => {
           if (data.success && data.timeline) {

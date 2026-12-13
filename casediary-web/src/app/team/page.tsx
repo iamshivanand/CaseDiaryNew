@@ -33,6 +33,7 @@ import { formatDate, getTodayDateString, getTomorrowDateString } from "@/lib/uti
 import { generateJuniorDutyWhatsApp } from "@/lib/teamWhatsapp";
 import { ChamberAuthGuard } from "@/components/ChamberAuthGuard";
 import { ChamberInviteModal } from "@/components/ChamberInviteModal";
+import { apiFetch } from "@/lib/apiClient";
 import { ActiveSessionsRadar } from "@/components/ActiveSessionsRadar";
 import { useLanguage } from "@/context/LanguageContext";
 import { useAuth } from "@/context/AuthContext";
@@ -78,9 +79,9 @@ export default function ChamberTeamPage() {
     setLoading(true);
     try {
       const [membersRes, assignmentsRes, casesRes] = await Promise.all([
-        fetch("/api/team").then((r) => r.json()),
-        fetch(`/api/team/assignments?date=${dutyDate}`).then((r) => r.json()),
-        fetch("/api/cases").then((r) => r.json()),
+        apiFetch("/api/team").then((r) => r.json()),
+        apiFetch(`/api/team/assignments?date=${dutyDate}`).then((r) => r.json()),
+        apiFetch("/api/cases").then((r) => r.json()),
       ]);
 
       if (membersRes.success) {
@@ -99,7 +100,7 @@ export default function ChamberTeamPage() {
 
       if (isSenior) {
         try {
-          const reqRes = await fetch("/api/team/requests").then((r) => r.json());
+          const reqRes = await apiFetch("/api/team/requests").then((r) => r.json());
           if (reqRes.success) {
             setPendingRequests(reqRes.requests || []);
           }
@@ -116,7 +117,7 @@ export default function ChamberTeamPage() {
 
   const handleApproveRequest = async (requestId: string, role: string, assigned_courts: string) => {
     try {
-      const res = await fetch(`/api/team/requests/${requestId}/approve`, {
+      const res = await apiFetch(`/api/team/requests/${requestId}/approve`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ role, assigned_courts }),
@@ -136,7 +137,7 @@ export default function ChamberTeamPage() {
   const handleDeclineRequest = async (requestId: string) => {
     if (!confirm("Are you sure you want to decline this chamber join request?")) return;
     try {
-      const res = await fetch(`/api/team/requests/${requestId}/reject`, {
+      const res = await apiFetch(`/api/team/requests/${requestId}/reject`, {
         method: "POST",
       });
       const data = await res.json();
@@ -162,7 +163,7 @@ export default function ChamberTeamPage() {
     }
 
     try {
-      const res = await fetch("/api/team", {
+      const res = await apiFetch("/api/team", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(memberForm),
@@ -195,7 +196,7 @@ export default function ChamberTeamPage() {
     }
 
     try {
-      const res = await fetch("/api/team/assignments", {
+      const res = await apiFetch("/api/team/assignments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(dutyForm),
@@ -221,7 +222,7 @@ export default function ChamberTeamPage() {
 
   const handleUpdateStatus = async (id: number, newStatus: string) => {
     try {
-      const res = await fetch("/api/team/assignments", {
+      const res = await apiFetch("/api/team/assignments", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, status: newStatus }),
@@ -238,7 +239,7 @@ export default function ChamberTeamPage() {
   const handleDeleteAssignment = async (id: number) => {
     if (!confirm("Remove this duty assignment?")) return;
     try {
-      await fetch(`/api/team/assignments?id=${id}`, { method: "DELETE" });
+      await apiFetch(`/api/team/assignments?id=${id}`, { method: "DELETE" });
       fetchData();
     } catch (err) {
       console.error(err);
@@ -254,7 +255,7 @@ export default function ChamberTeamPage() {
     if (!confirm(confirmMsg)) return;
 
     try {
-      const res = await fetch(`/api/team/${member.id}`, { method: "DELETE" });
+      const res = await apiFetch(`/api/team/${member.id}`, { method: "DELETE" });
       const data = await res.json();
       if (data.success) {
         fetchData();

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect } from "react";
+import { apiFetch } from "@/lib/apiClient";
 
 export interface ChamberUser {
   id?: string;
@@ -37,6 +38,7 @@ export const DEMO_PROFILES: Record<"Senior" | "Junior", ChamberUser> = {
       name: "Rajesh Sharma Law Chambers",
       plan_tier: "chamber_pro",
       max_seats: 5,
+      plan_status: "active",
     },
   },
   Junior: {
@@ -52,6 +54,7 @@ export const DEMO_PROFILES: Record<"Senior" | "Junior", ChamberUser> = {
       name: "Rajesh Sharma Law Chambers",
       plan_tier: "chamber_pro",
       max_seats: 5,
+      plan_status: "active",
     },
   },
 };
@@ -106,7 +109,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshProfile = async () => {
     try {
-      const res = await fetch("/api/auth/me");
+      const res = await apiFetch("/api/auth/me");
+      if (res.status === 401) {
+        // Session expired or logged out on server: purge stale client state
+        setUser(null);
+        if (typeof window !== "undefined") {
+          localStorage.removeItem("advocase_user");
+          localStorage.removeItem("advocase_token");
+        }
+        return;
+      }
       const data = await res.json();
       if (data.success && data.user) {
         setUser((prev) => {
@@ -131,7 +143,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const syncSession = () => {
+  const syncSession = async () => {
     if (typeof window === "undefined") return;
     try {
       const saved = localStorage.getItem("advocase_user");
@@ -145,13 +157,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Clear any legacy client-accessible cookie to favor server-side HttpOnly cookie
         document.cookie = `advocase_token=; path=/; max-age=0; SameSite=Lax`;
         document.cookie = `advocase_session=true; path=/; max-age=2592000; SameSite=Lax`;
-
-        // Silently sync latest chamber state
+        setIsLoading(false);
+        // Verify live session in background so page reloads never block on network
         refreshProfile();
+        return;
       } else {
         setUser(null);
         document.cookie = `advocase_token=; path=/; max-age=0; SameSite=Lax`;
         document.cookie = `advocase_session=; path=/; max-age=0; SameSite=Lax`;
+        await refreshProfile();
       }
     } catch {
       setUser(null);
@@ -165,6 +179,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === "advocase_user" || e.key === "advocase_token") {
+        window.dispatchEvent(new Event("advocase:auth-changed"));
         syncSession();
       }
     };
@@ -196,6 +211,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Remove client-accessible token cookie so server HttpOnly cookie takes precedence
     document.cookie = `advocase_token=; path=/; max-age=0; SameSite=Lax`;
     document.cookie = `advocase_session=true; path=/; max-age=2592000; SameSite=Lax`;
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("advocase:auth-changed"));
+    }
   };
 
   // Ensure Google One Tap prompt never appears while user is authenticated
@@ -208,17 +226,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [user]);
 
   const logout = () => {
-    // Call server route to ensure cookies are invalidated on server & client
-    fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    // Call server route with credentials to clear HttpOnly advocase_token cookie
+    fetch("/api/auth/logout", { method: "POST", credentials: "include" }).catch(() => {});
 
     setUser(null);
     localStorage.removeItem("advocase_user");
     localStorage.removeItem("advocase_token");
+    localStorage.removeItem("advocase_onboarding_draft");
     if (typeof sessionStorage !== "undefined") {
       sessionStorage.clear();
     }
     document.cookie = `advocase_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; max-age=0; SameSite=Lax`;
     document.cookie = `advocase_session=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; max-age=0; SameSite=Lax`;
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("advocase:auth-changed"));
+    }
   };
 
   const demoLogin = async (role: "Senior" | "Junior"): Promise<ChamberUser> => {
@@ -226,6 +248,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch("/api/auth/demo", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ role }),
       });
       const data = await res.json();
@@ -266,6 +289,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         barCouncilNumber: data.user.barCouncilNumber,
         plan: data.chamber?.plan_tier ? `${data.chamber.plan_tier.toUpperCase()} PLAN` : "SOLO PLAN",
         token: data.token,
+        needsChamberSetup: !!data.needsChamberSetup,
         chamber: data.chamber,
       };
 
@@ -306,6 +330,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         barCouncilNumber: data.user.barCouncilNumber,
         plan: `${(data.chamber?.plan_tier || "solo").toUpperCase()} PLAN`,
         token: data.token,
+        needsChamberSetup: !!data.needsChamberSetup,
         chamber: data.chamber,
       };
 
@@ -350,6 +375,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         barCouncilNumber: data.user.barCouncilNumber,
         plan: data.chamber?.plan_tier ? `${data.chamber.plan_tier.toUpperCase()} PLAN` : "SOLO PLAN",
         token: data.token,
+        needsChamberSetup: !!data.needsChamberSetup,
         chamber: data.chamber,
       };
 

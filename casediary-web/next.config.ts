@@ -44,9 +44,6 @@ const nextConfig: NextConfig = {
     "192.168.1.5:3000",
     "192.168.1.5",
   ],
-  experimental: {
-    cpus: 1,
-  },
   async headers() {
     return [
       {

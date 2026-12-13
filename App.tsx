@@ -62,7 +62,7 @@ import {
   processInitialNotificationResponse,
 } from "./utils/deepLinkHandler";
 import { emitter } from "./utils/event-emitter";
-import { scheduleDailyMultiIntervalNotifications } from "./utils/notificationScheduler";
+import { reScheduleAllNotifications } from "./utils/notificationScheduler";
 
 // Initialize the global alert interceptor
 initializeAlertInterceptor();
@@ -228,7 +228,7 @@ function AppContent() {
           AsyncStorage.getItem("@onboarding_complete"),
         ]);
         console.log("Database and core services initialized concurrently.");
-        scheduleDailyMultiIntervalNotifications();
+        reScheduleAllNotifications();
         purgeOldAppNotifications(30).catch((e) =>
           console.warn("Non-fatal error purging stale notifications:", e)
         );

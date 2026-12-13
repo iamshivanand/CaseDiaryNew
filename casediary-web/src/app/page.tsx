@@ -23,6 +23,7 @@ import {
 import { StatusBadge, PriorityBadge } from "@/components/Badges";
 import { HearingUpdateModal } from "@/components/HearingUpdateModal";
 import { ChamberAuthGuard } from "@/components/ChamberAuthGuard";
+import { CommunityFloatingBanner } from "@/components/CommunityFloatingBanner";
 import { formatDate, formatINR } from "@/lib/utils";
 
 import { useLanguage } from "@/context/LanguageContext";
@@ -56,6 +57,7 @@ export default function DashboardPage() {
   return (
     <ChamberAuthGuard featureName="Daily Court Diary & Cause List">
       <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto w-full">
+      <CommunityFloatingBanner />
       {/* Top Banner / Chamber Greeting */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-gradient-to-r from-white via-slate-50 to-emerald-50/30 dark:from-slate-900 dark:via-slate-900 dark:to-emerald-950/20 text-slate-900 dark:text-white p-6 sm:p-7 rounded-2xl shadow-xs border border-slate-200/80 dark:border-slate-800">
         <div>

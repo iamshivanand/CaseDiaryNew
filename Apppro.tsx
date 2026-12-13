@@ -37,6 +37,7 @@ import DraftsHubScreen from "./Screens/Settings/DraftsHubScreen";
 import ECourtsAppImportScreen from "./Screens/Settings/ECourtsAppImportScreen";
 import ManageLookupCategoryScreen from "./Screens/Settings/ManageLookupCategoryScreen";
 import NotificationInboxScreen from "./Screens/Notifications/NotificationInboxScreen";
+import { CommunityBoardScreen } from "./Screens/Community/CommunityBoardScreen";
 import SettingsScreen from "./Screens/Settings/SettingsScreen";
 import UndatedCasesScreen from "./Screens/UndatedCases/UndatedCasesScreen";
 import YesterdaysCasesScreen from "./Screens/YesterdaysCases/YesterdaysCasesScreen";
@@ -82,6 +83,11 @@ const HomeStack = () => {
         name="HomeScreen"
         component={DashboardScreen}
         options={{ headerShown: false }}
+      />
+      <HomeStackNav.Screen
+        name="CommunityBoard"
+        component={CommunityBoardScreen}
+        options={{ title: "Bar Community & Aid" }}
       />
       {/* HomeScreen has custom header */}
       <HomeStackNav.Screen

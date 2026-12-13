@@ -7,6 +7,7 @@ import * as schema from "@/db/schema";
 import { eq, desc, and } from "drizzle-orm";
 import path from "path";
 import fs from "fs";
+import { uploadEncryptedFile } from "@/lib/r2Storage";
 
 const uploadDir = path.join(process.cwd(), "uploads");
 if (!fs.existsSync(uploadDir)) {
@@ -146,36 +147,45 @@ export async function POST(request: NextRequest) {
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
+    // 3. Verify chamber & case ownership BEFORE uploading to R2 or disk
+    let ownedCase: { uniqueId: string } | null = null;
+    if (authUser.chamberId && authUser.chamberId !== "demo-chamber-id") {
+      const [foundCase] = await pgDb
+        .select({ uniqueId: pgSchema.cases.uniqueId })
+        .from(pgSchema.cases)
+        .where(
+          and(
+            eq(pgSchema.cases.id, Number(caseId)),
+            eq(pgSchema.cases.chamber_id, authUser.chamberId),
+            eq(pgSchema.cases.is_deleted, false)
+          )
+        )
+        .limit(1);
+
+      if (!foundCase) {
+        return NextResponse.json(
+          { success: false, error: "Case not found or permission denied" },
+          { status: 403 }
+        );
+      }
+      ownedCase = foundCase;
+    }
+
     // Cryptographically random unique filename to prevent overwrites / predictable names
     const crypto = await import("crypto");
     const randHex = crypto.randomBytes(8).toString("hex");
     const storedFilename = `doc_${caseId}_${Date.now()}_${randHex}${ext}`;
     const filePath = path.join(uploadDir, storedFilename);
 
-    fs.writeFileSync(filePath, buffer);
+    await uploadEncryptedFile({
+      objectKey: `documents/${authUser.chamberId || "demo"}/${storedFilename}`,
+      buffer,
+      contentType: file.type || "application/octet-stream",
+      localFallbackPath: filePath,
+    });
 
-    // 3. Persist metadata
-    if (authUser.chamberId && authUser.chamberId !== "demo-chamber-id") {
-      const [ownedCase] = await pgDb
-        .select()
-        .from(pgSchema.cases)
-        .where(
-          and(
-            eq(pgSchema.cases.id, Number(caseId)),
-            eq(pgSchema.cases.chamber_id, authUser.chamberId)
-          )
-        )
-        .limit(1);
-
-      if (!ownedCase) {
-        // Clean up uploaded file if case unauthorized
-        try { fs.unlinkSync(filePath); } catch {}
-        return NextResponse.json(
-          { success: false, error: "Case not found or permission denied" },
-          { status: 403 }
-        );
-      }
-
+    // 4. Persist metadata
+    if (ownedCase && authUser.chamberId && authUser.chamberId !== "demo-chamber-id") {
       const [newDoc] = await pgDb
         .insert(pgSchema.case_documents)
         .values({

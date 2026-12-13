@@ -34,6 +34,9 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import { apiFetch } from "@/lib/apiClient";
+import { isSuperAdmin } from "@/lib/auth";
+import { SuperAdminCommunityTab } from "@/components/superadmin/SuperAdminCommunityTab";
+import { SuperAdminPlanPricingCard } from "@/components/superadmin/SuperAdminPlanPricingCard";
 
 interface ActiveSessionRecord {
   id: string;
@@ -121,10 +124,19 @@ interface PaymentRecord {
 }
 
 function SuperAdminContent() {
-  const { user } = useAuth();
+  const { user, isAuthenticated, isLoading: authLoading, login } = useAuth();
+  const isSuperUser = Boolean(
+    isAuthenticated && user && !user.id?.startsWith("demo") && isSuperAdmin(user.role)
+  );
   const toast = useToast();
   const router = useRouter();
   const searchParams = useSearchParams();
+
+  // SuperAdmin Login Gate State
+  const [adminEmail, setAdminEmail] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
+  const [adminLoginError, setAdminLoginError] = useState<string | null>(null);
+  const [adminSigningIn, setAdminSigningIn] = useState(false);
 
   const activeTab = searchParams.get("tab") || "overview";
   const setActiveTab = (tab: string) => router.push(`/superadmin?tab=${tab}`);
@@ -205,8 +217,42 @@ function SuperAdminContent() {
   };
 
   useEffect(() => {
-    fetchAllData();
-  }, []);
+    if (isSuperUser) {
+      fetchAllData();
+    } else if (!authLoading) {
+      setLoading(false);
+    }
+  }, [isSuperUser, authLoading]);
+
+  const handleSuperAdminLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdminLoginError(null);
+    setAdminSigningIn(true);
+    try {
+      const res = await fetch("/api/superadmin/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: adminEmail, password: adminPassword }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setAdminLoginError(data.error || "Invalid SuperAdmin credentials.");
+        return;
+      }
+      login({
+        id: data.user.id,
+        name: data.user.name,
+        email: data.user.email,
+        role: data.user.role,
+        token: data.token,
+      });
+      toast.success("Authenticated as Platform SuperAdmin");
+    } catch {
+      setAdminLoginError("Network error while signing in.");
+    } finally {
+      setAdminSigningIn(false);
+    }
+  };
 
   const handleVerifyUser = async (userId: string, currentVerified: boolean) => {
     try {
@@ -338,6 +384,82 @@ function SuperAdminContent() {
     return matchSearch && matchPlan;
   });
 
+  if (authLoading) {
+    return (
+      <div className="flex-1 flex items-center justify-center min-h-screen text-sm text-slate-500">
+        Verifying SuperAdmin session...
+      </div>
+    );
+  }
+
+  if (!isSuperUser) {
+    return (
+      <div className="flex-1 flex items-center justify-center min-h-screen p-4 bg-slate-50 dark:bg-slate-950">
+        <form
+          onSubmit={handleSuperAdminLogin}
+          className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-7 space-y-5 shadow-sm"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                SuperAdmin Portal
+              </h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Restricted access. Sign in with dedicated SuperAdmin credentials.
+              </p>
+            </div>
+          </div>
+
+          {adminLoginError && (
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs font-semibold text-rose-600 dark:text-rose-400">
+              {adminLoginError}
+            </div>
+          )}
+
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                SuperAdmin Email
+              </label>
+              <input
+                type="email"
+                required
+                value={adminEmail}
+                onChange={(e) => setAdminEmail(e.target.value)}
+                placeholder="superadmin@advocase.in"
+                className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Password
+              </label>
+              <input
+                type="password"
+                required
+                value={adminPassword}
+                onChange={(e) => setAdminPassword(e.target.value)}
+                placeholder="Enter SuperAdmin password"
+                className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={adminSigningIn}
+            className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm transition-all"
+          >
+            {adminSigningIn ? "Authenticating..." : "Sign In to Admin Portal"}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="flex-1 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 p-4 md:p-8 transition-colors">
       <div className="max-w-7xl mx-auto space-y-6">
@@ -356,6 +478,7 @@ function SuperAdminContent() {
               {activeTab === "payments" && "Razorpay Transactions & Receipts"}
               {activeTab === "security" && "Active Devices & Concurrency Radar"}
               {activeTab === "broadcast" && "Platform Broadcast Announcements"}
+              {activeTab === "community" && "Bar Community Aid, Notices & Polls Moderation"}
             </h1>
             <p className="text-sm text-slate-500 dark:text-slate-400">
               Complete administrative authority over multi-tenant database, advocates, subscriptions & payments.
@@ -625,8 +748,8 @@ function SuperAdminContent() {
                       </td>
                     </tr>
                   ) : (
-                    filteredUsers.map((u) => (
-                      <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
+                    filteredUsers.map((u, idx) => (
+                      <tr key={`${u.id}-${u.chamberId || idx}`} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
                         <td className="py-3.5 px-4">
                           <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
                             {u.name}
@@ -702,6 +825,7 @@ function SuperAdminContent() {
         {/* TAB 3: CHAMBERS & PLAN GOVERNANCE */}
         {activeTab === "chambers" && (
           <div className="space-y-4">
+            <SuperAdminPlanPricingCard />
             <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
               <div className="relative w-full sm:w-96">
                 <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -973,6 +1097,8 @@ function SuperAdminContent() {
         )}
 
         {/* TAB 6: BROADCAST ANNOUNCEMENTS */}
+        {activeTab === "community" && <SuperAdminCommunityTab />}
+
         {activeTab === "broadcast" && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="p-6 rounded-2xl bg-white dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
@@ -1216,8 +1342,8 @@ function SuperAdminContent() {
                   required
                   className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 shadow-xs"
                 >
-                  {users.map((u) => (
-                    <option key={u.id} value={u.id}>
+                  {users.map((u, idx) => (
+                    <option key={`${u.id}-${u.chamberId || idx}`} value={u.id}>
                       {u.name} ({u.email || u.phone})
                     </option>
                   ))}

@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pgDb } from "@/db/pgClient";
 import * as pgSchema from "@/db/pgSchema";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { verifyRazorpayWebhookSignature } from "@/lib/razorpay";
-import { PLANS } from "@/lib/plans";
+import { PlanTierId } from "@/lib/plans";
+import { getLivePlanById } from "@/lib/plansServer";
 
 export async function POST(req: NextRequest) {
   try {
@@ -45,6 +46,14 @@ export async function POST(req: NextRequest) {
         })
         .where(eq(pgSchema.chamber_payments.razorpay_order_id, orderId));
 
+      await pgDb
+        .update(pgSchema.community_contributions)
+        .set({
+          razorpay_payment_id: paymentId || null,
+          status: "failed",
+        })
+        .where(eq(pgSchema.community_contributions.razorpay_order_id, orderId));
+
       return NextResponse.json({ success: true, status: "failed" });
     }
 
@@ -56,7 +65,36 @@ export async function POST(req: NextRequest) {
         .limit(1);
 
       if (!existingPayment) {
-        return NextResponse.json({ success: true, ignored: true });
+        // Check if this Razorpay order belongs to a Community Monetary Aid contribution
+        const [contrib] = await pgDb
+          .select()
+          .from(pgSchema.community_contributions)
+          .where(eq(pgSchema.community_contributions.razorpay_order_id, orderId))
+          .limit(1);
+
+        if (!contrib) {
+          return NextResponse.json({ success: true, ignored: true });
+        }
+
+        if (contrib.status !== "verified") {
+          await pgDb
+            .update(pgSchema.community_contributions)
+            .set({
+              razorpay_payment_id: paymentId || contrib.razorpay_payment_id,
+              status: "verified",
+            })
+            .where(eq(pgSchema.community_contributions.id, contrib.id));
+
+          await pgDb
+            .update(pgSchema.community_posts)
+            .set({
+              raised_amount_inr: sql`${pgSchema.community_posts.raised_amount_inr} + ${contrib.amount_inr}`,
+              updated_at: new Date(),
+            })
+            .where(eq(pgSchema.community_posts.id, contrib.post_id));
+        }
+
+        return NextResponse.json({ success: true, status: "community_verified" });
       }
 
       if (existingPayment.status !== "paid") {
@@ -77,9 +115,12 @@ export async function POST(req: NextRequest) {
           expiryDate.setDate(now.getDate() + 30);
         }
 
-        const selectedPlan =
-          PLANS[existingPayment.plan_tier as "chamber_pro" | "firm_enterprise"] ||
-          PLANS.chamber_pro;
+        const tier = (
+          ["solo", "chamber_pro", "firm_enterprise"].includes(existingPayment.plan_tier)
+            ? existingPayment.plan_tier
+            : "solo"
+        ) as PlanTierId;
+        const selectedPlan = await getLivePlanById(tier);
 
         await pgDb
           .update(pgSchema.chambers)

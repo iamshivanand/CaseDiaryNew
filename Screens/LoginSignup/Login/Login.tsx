@@ -127,9 +127,12 @@ const Login: React.FC<Props> = ({ navigation, route }) => {
         });
 
         if (res.success) {
+          const isCloudActive = res.chamber?.plan_status === "active";
           Alert.alert(
-            "Chamber Created!",
-            `Welcome ${advocateName}!\nYour Chamber cloud account and multi-device sync are now active.`,
+            isCloudActive ? "Chamber Created!" : "Account Created!",
+            isCloudActive
+              ? `Welcome ${advocateName}!\nYour Chamber cloud account and multi-device sync are now active.`
+              : `Welcome ${advocateName}!\nYour free offline mobile diary is ready. Subscribe on the Web Portal (from ₹99/mo) anytime to unlock Cloud Sync.`,
             [
               {
                 text: "Open Chamber",

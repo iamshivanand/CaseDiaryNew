@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ChevronLeft,
   Save,
@@ -65,6 +66,7 @@ export default function AddNewCasePage() {
   const [lookups, setLookups] = useState<any>({ courts: [], caseTypes: [], districts: [], policeStations: [], stages: [] });
 
   const draftStore = useDraftStore();
+  const queryClient = useQueryClient();
   const [isDirty, setIsDirty] = useState(false);
   const [form, setForm] = useState(INITIAL_FORM);
 
@@ -148,6 +150,8 @@ export default function AddNewCasePage() {
       // Success: Clear auto-saved draft & disengage refresh lock
       draftStore.removeDraft("new_case_form_draft");
       setIsDirty(false);
+      queryClient.invalidateQueries({ queryKey: ["cases"] });
+      queryClient.invalidateQueries({ queryKey: ["stats"] });
 
       toast.success(
         language === "en" ? "Case Added to Diary" : "मामला डायरी में दर्ज किया गया",

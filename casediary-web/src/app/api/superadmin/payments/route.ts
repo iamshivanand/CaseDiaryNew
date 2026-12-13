@@ -3,6 +3,8 @@ import { requireSuperAdmin } from "@/lib/auth";
 import { pgDb } from "@/db/pgClient";
 import * as schema from "@/db/pgSchema";
 import { desc, eq } from "drizzle-orm";
+import { PlanTierId } from "@/lib/plans";
+import { getLivePlanById } from "@/lib/plansServer";
 
 export async function GET(req: NextRequest) {
   try {
@@ -97,16 +99,21 @@ export async function POST(req: NextRequest) {
       })
       .returning();
 
-    // 2. Activate chamber subscription for 1 year
+    // 2. Activate chamber subscription for 1 year using live plan seat configuration
     const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
-    const maxSeats = planTier === "firm_enterprise" ? 25 : planTier === "chamber_pro" ? 5 : 1;
+    const tier = (
+      ["solo", "chamber_pro", "firm_enterprise"].includes(planTier)
+        ? planTier
+        : "solo"
+    ) as PlanTierId;
+    const selectedPlan = await getLivePlanById(tier);
 
     await pgDb
       .update(schema.chambers)
       .set({
-        plan_tier: planTier,
+        plan_tier: tier,
         plan_status: "active",
-        max_seats: maxSeats,
+        max_seats: selectedPlan.maxSeats,
         subscription_expires_at: expiresAt,
         updated_at: new Date(),
       })

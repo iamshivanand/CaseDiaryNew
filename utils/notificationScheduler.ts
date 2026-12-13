@@ -32,6 +32,14 @@ const safeScheduleNotification = async (params: {
   triggerDate: Date;
 }) => {
   try {
+    const trigger: Notifications.DateTriggerInput = {
+      type: Notifications.SchedulableTriggerInputTypes.DATE,
+      date: params.triggerDate,
+      ...(Platform.OS === "android" && params.channelId
+        ? { channelId: params.channelId }
+        : {}),
+    };
+
     await Notifications.scheduleNotificationAsync({
       content: {
         title: params.title,
@@ -39,11 +47,10 @@ const safeScheduleNotification = async (params: {
         data: params.data,
         sound: params.sound !== false,
         priority: params.priority || Notifications.AndroidNotificationPriority.HIGH,
-        channelId: params.channelId,
         categoryIdentifier: params.categoryIdentifier,
         color: "#6366F1",
-      } as any,
-      trigger: { date: params.triggerDate } as any,
+      },
+      trigger,
     });
   } catch (e) {
     console.warn("Failed to schedule notification:", e);
@@ -59,7 +66,6 @@ export const setupNotificationChannels = async () => {
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 250, 250, 250],
         lightColor: "#6366F1",
-        sound: "default",
         enableVibrate: true,
         showBadge: true,
       });
@@ -68,7 +74,6 @@ export const setupNotificationChannels = async () => {
         name: "Daily & Weekly Briefings",
         importance: Notifications.AndroidImportance.HIGH,
         lightColor: "#3B82F6",
-        sound: "default",
         enableVibrate: true,
         showBadge: true,
       });
@@ -77,7 +82,6 @@ export const setupNotificationChannels = async () => {
         name: "Court Recess & Adjournment Check-ins",
         importance: Notifications.AndroidImportance.HIGH,
         lightColor: "#10B981",
-        sound: "default",
         enableVibrate: true,
         showBadge: true,
       });
@@ -86,7 +90,6 @@ export const setupNotificationChannels = async () => {
         name: "Fee Recovery & Receipts",
         importance: Notifications.AndroidImportance.HIGH,
         lightColor: "#F59E0B",
-        sound: "default",
         enableVibrate: true,
         showBadge: true,
       });
@@ -95,7 +98,6 @@ export const setupNotificationChannels = async () => {
         name: "Proactive Drafting & Assistant",
         importance: Notifications.AndroidImportance.DEFAULT,
         lightColor: "#8B5CF6",
-        sound: "default",
         enableVibrate: false,
         showBadge: true,
       });
@@ -105,7 +107,6 @@ export const setupNotificationChannels = async () => {
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 500, 200, 500],
         lightColor: "#EF4444",
-        sound: "default",
         enableVibrate: true,
         showBadge: true,
       });
@@ -113,7 +114,6 @@ export const setupNotificationChannels = async () => {
       await Notifications.setNotificationChannelAsync("feature_discovery", {
         name: "Productivity Tips & Feature Discovery",
         importance: Notifications.AndroidImportance.LOW,
-        sound: "default",
         enableVibrate: false,
         showBadge: false,
       });
@@ -241,8 +241,10 @@ export const snoozeNotification = async (
   }
 };
 
+let channelsAndCategoriesInitialized = false;
+
 /**
- * Ensures notification permissions are granted
+ * Ensures notification permissions are granted and Android channels/categories are registered
  */
 export const ensureNotificationPermissions = async (): Promise<boolean> => {
   try {
@@ -253,7 +255,13 @@ export const ensureNotificationPermissions = async (): Promise<boolean> => {
       const { status } = await Notifications.requestPermissionsAsync();
       finalStatus = status;
     }
-    return finalStatus === "granted";
+    const granted = finalStatus === "granted";
+    if (granted && !channelsAndCategoriesInitialized) {
+      await setupNotificationChannels();
+      await setupNotificationCategories();
+      channelsAndCategoriesInitialized = true;
+    }
+    return granted;
   } catch (error) {
     console.error("Error checking notification permissions:", error);
     return false;

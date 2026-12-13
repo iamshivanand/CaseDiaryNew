@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthUser } from "@/lib/auth";
+import { getAuthUser, isSuperAdmin } from "@/lib/auth";
 import { pgDb } from "@/db/pgClient";
 import * as pgSchema from "@/db/pgSchema";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import path from "path";
-import fs from "fs";
+import { downloadDecryptedFile } from "@/lib/r2Storage";
 
 interface Params {
   params: Promise<{ filename: string }>;
@@ -19,19 +19,30 @@ export async function GET(request: NextRequest, { params }: Params) {
     const safeFilename = path.basename(filename);
     const filePath = path.join(process.cwd(), "uploads", safeFilename);
 
-    if (!fs.existsSync(filePath)) {
-      return NextResponse.json({ error: "Document not found" }, { status: 404 });
-    }
-
     // 1. Authentication & Authorization check
     const authUser = getAuthUser(request);
     const { searchParams } = new URL(request.url);
     const shareToken = searchParams.get("share_token");
 
     let isAuthorized = false;
+    let docChamberId: string | null = authUser?.chamberId || null;
 
     if (authUser) {
-      if (authUser.chamberId && authUser.chamberId !== "demo-chamber-id") {
+      if (isSuperAdmin(authUser)) {
+        const [doc] = await pgDb
+          .select({ chamberId: pgSchema.cases.chamber_id })
+          .from(pgSchema.case_documents)
+          .innerJoin(
+            pgSchema.cases,
+            eq(pgSchema.case_documents.case_unique_id, pgSchema.cases.uniqueId)
+          )
+          .where(eq(pgSchema.case_documents.stored_filename, safeFilename))
+          .limit(1);
+        if (doc) {
+          isAuthorized = true;
+          docChamberId = doc.chamberId;
+        }
+      } else if (authUser.chamberId && authUser.chamberId !== "demo-chamber-id") {
         // Cloud PostgreSQL: Verify file belongs to caller's chamber
         const [doc] = await pgDb
           .select({
@@ -103,7 +114,13 @@ export async function GET(request: NextRequest, { params }: Params) {
       );
     }
 
-    const fileBuffer = fs.readFileSync(filePath);
+    const fileBuffer = await downloadDecryptedFile({
+      objectKey: `documents/${docChamberId || "demo"}/${safeFilename}`,
+      localFallbackPath: filePath,
+    });
+    if (!fileBuffer) {
+      return NextResponse.json({ error: "Document not found" }, { status: 404 });
+    }
     const ext = path.extname(safeFilename).toLowerCase();
 
     let contentType = "application/octet-stream";
@@ -116,7 +133,7 @@ export async function GET(request: NextRequest, { params }: Params) {
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     else if (ext === ".doc") contentType = "application/msword";
 
-    return new NextResponse(fileBuffer, {
+    return new NextResponse(new Uint8Array(fileBuffer), {
       headers: {
         "Content-Type": contentType,
         "Content-Disposition": `inline; filename="${safeFilename}"`,

@@ -11,9 +11,9 @@ interface Params {
 export async function POST(req: NextRequest, { params }: Params) {
   try {
     const authUser = getAuthUser(req);
-    if (!authUser || !authUser.chamberId) {
+    if (!authUser || !authUser.chamberId || authUser.chamberId === "demo-chamber-id" || authUser.isDemo) {
       return NextResponse.json(
-        { success: false, error: "Unauthorized. Authentication token required." },
+        { success: false, error: "Unauthorized. Active paid chamber session required." },
         { status: 401 }
       );
     }

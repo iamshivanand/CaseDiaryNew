@@ -455,7 +455,7 @@ export default function SharedCaseBriefPage() {
                     </div>
                     {doc.file_url ? (
                       <a
-                        href={doc.file_url}
+                        href={`${doc.file_url}${doc.file_url.includes("?") ? "&" : "?"}share_token=${encodeURIComponent(token)}`}
                         target="_blank"
                         rel="noreferrer"
                         className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-400 transition-colors shrink-0"

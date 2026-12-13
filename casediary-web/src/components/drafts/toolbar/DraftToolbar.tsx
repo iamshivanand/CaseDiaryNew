@@ -48,6 +48,7 @@ import {
   FilePlus,
   Star,
   User,
+  FileDown,
 } from "lucide-react";
 import { RulerUnit, formatUnitVal } from "../CourtPageRuler";
 import { ChamberUser } from "@/context/AuthContext";
@@ -71,6 +72,7 @@ export interface DraftToolbarProps {
   setShowCommentsRail: (val: boolean | ((prev: boolean) => boolean)) => void;
   commentsCount: number;
   handleCourtPrint: () => void;
+  handleExportWord?: () => void;
   setShowSnapshotsDrawer: (val: boolean | ((prev: boolean) => boolean)) => void;
   setShowFindReplace: (val: boolean | ((prev: boolean) => boolean)) => void;
   setShowWhatsAppModal: (val: boolean | ((prev: boolean) => boolean)) => void;
@@ -131,6 +133,7 @@ export const DraftToolbar: React.FC<DraftToolbarProps> = ({
   setShowCommentsRail,
   commentsCount,
   handleCourtPrint,
+  handleExportWord,
   setShowSnapshotsDrawer,
   setShowFindReplace,
   setShowWhatsAppModal,
@@ -410,6 +413,19 @@ export const DraftToolbar: React.FC<DraftToolbarProps> = ({
               <Printer className="w-3.5 h-3.5" />
               <span>Court Print / PDF</span>
             </button>
+
+            {handleExportWord && (
+              <button
+                id="toolbar-export-word-btn"
+                onClick={handleExportWord}
+                disabled={saving}
+                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center space-x-1.5 shadow-sm transition-all disabled:opacity-50"
+                title="Export as Microsoft Word (.doc)"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                <span>Export .doc</span>
+              </button>
+            )}
 
             {/* Save Button */}
             <button

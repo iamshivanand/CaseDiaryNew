@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAuthUser, isSeniorAdvocate } from "@/lib/auth";
 import { pgDb } from "@/db/pgClient";
 import * as schema from "@/db/pgSchema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 
 interface Params {
   params: Promise<{ id: string }>;
@@ -11,9 +11,9 @@ interface Params {
 export async function POST(req: NextRequest, { params }: Params) {
   try {
     const authUser = getAuthUser(req);
-    if (!authUser || !authUser.chamberId) {
+    if (!authUser || !authUser.chamberId || authUser.chamberId === "demo-chamber-id" || authUser.isDemo) {
       return NextResponse.json(
-        { success: false, error: "Unauthorized. Authentication token required." },
+        { success: false, error: "Unauthorized. Active paid chamber session required." },
         { status: 401 }
       );
     }
@@ -71,22 +71,36 @@ export async function POST(req: NextRequest, { params }: Params) {
       .where(eq(schema.chambers.id, authUser.chamberId))
       .limit(1);
 
-    if (chamber) {
-      const existingMembers = await pgDb
-        .select()
-        .from(schema.chamber_members)
-        .where(eq(schema.chamber_members.chamber_id, authUser.chamberId));
+    if (!chamber || chamber.plan_status !== "active") {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Your chamber subscription is not active. Please complete payment before approving associates.",
+          isPlanLimit: true,
+        },
+        { status: 403 }
+      );
+    }
 
-      if (existingMembers.length >= chamber.max_seats) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: `Chamber seat limit reached (${chamber.max_seats} seats on ${chamber.plan_tier.toUpperCase()} plan). Upgrade your chamber plan to approve more associates.`,
-            isPlanLimit: true,
-          },
-          { status: 403 }
-        );
-      }
+    const [{ count: uniqueMemberCount }] = await pgDb
+      .select({ count: sql<number>`count(distinct ${schema.chamber_members.user_id})` })
+      .from(schema.chamber_members)
+      .where(
+        and(
+          eq(schema.chamber_members.chamber_id, authUser.chamberId),
+          eq(schema.chamber_members.status, "Active")
+        )
+      );
+
+    if (Number(uniqueMemberCount || 0) >= chamber.max_seats) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Chamber seat limit reached (${chamber.max_seats} seats on ${chamber.plan_tier.toUpperCase()} plan). Upgrade your chamber plan to approve more associates.`,
+          isPlanLimit: true,
+        },
+        { status: 403 }
+      );
     }
 
     // 3. Prevent duplicate membership

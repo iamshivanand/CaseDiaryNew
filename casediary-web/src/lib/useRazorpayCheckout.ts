@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import { useLanguage } from "@/context/LanguageContext";
+import { apiFetch } from "@/lib/apiClient";
 
 export function loadRazorpayScript(): Promise<boolean> {
   return new Promise((resolve) => {
@@ -36,7 +37,7 @@ export function useRazorpayCheckout() {
   const [isProcessing, setIsProcessing] = useState(false);
 
   const startCheckout = async (options: {
-    planTier: "chamber_pro" | "firm_enterprise";
+    planTier: "solo" | "chamber_pro" | "firm_enterprise";
     billingCycle: "monthly" | "yearly";
     onSuccess?: () => void;
   }) => {
@@ -56,8 +57,8 @@ export function useRazorpayCheckout() {
     try {
       setIsProcessing(true);
 
-      // 1. Create Order on Backend
-      const res = await fetch("/api/payment/create-order", {
+      // 1. Create Order on Backend (using apiFetch so Bearer token + cookie are both sent)
+      const res = await apiFetch("/api/payment/create-order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ planTier, billingCycle }),
@@ -123,7 +124,7 @@ export function useRazorpayCheckout() {
             );
 
             // 4. Verify Payment on Backend
-            const verifyRes = await fetch("/api/payment/verify", {
+            const verifyRes = await apiFetch("/api/payment/verify", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
@@ -168,7 +169,7 @@ export function useRazorpayCheckout() {
       const razorpayInstance = new (window as any).Razorpay(rzpOptions);
       razorpayInstance.on("payment.failed", (response: any) => {
         setIsProcessing(false);
-        console.error("Razorpay Payment Failure:", response.error);
+        console.warn("Razorpay Payment Failure:", response?.error || response);
         toast.error(
           language === "en" ? "Payment Failed" : "भुगतान विफल",
           response.error?.description || "Bank declined the transaction. Please try another payment method."

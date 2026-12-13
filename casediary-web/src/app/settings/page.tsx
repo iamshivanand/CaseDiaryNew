@@ -28,6 +28,7 @@ import { useLanguage } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
+import { apiFetch } from "@/lib/apiClient";
 import { isSeniorAdvocate } from "@/lib/auth";
 
 export default function ChamberSettingsPage() {
@@ -51,7 +52,7 @@ export default function ChamberSettingsPage() {
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    fetch("/api/profile")
+    apiFetch("/api/profile")
       .then((res) => res.json())
       .then((data) => {
         if (data.success && data.profile) {
@@ -77,7 +78,7 @@ export default function ChamberSettingsPage() {
     e.preventDefault();
     setSaving(true);
     try {
-      const res = await fetch("/api/profile", {
+      const res = await apiFetch("/api/profile", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(profile),

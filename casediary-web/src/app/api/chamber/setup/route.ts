@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthUser, signAuthToken } from "@/lib/auth";
+import { getAuthUser, isSuperAdmin, signAuthToken } from "@/lib/auth";
 import { pgDb } from "@/db/pgClient";
 import * as schema from "@/db/pgSchema";
 import { eq } from "drizzle-orm";
@@ -71,13 +71,13 @@ export async function POST(req: NextRequest) {
 
     const finalChamberName = (chamberName || "").trim() || `${user.name}'s Law Chamber`;
 
-    // 1. Create Chamber in PostgreSQL
+    // 1. Create Chamber in PostgreSQL (remains pending_payment until Razorpay verifies)
     const [newChamber] = await pgDb
       .insert(schema.chambers)
       .values({
         name: finalChamberName,
         plan_tier: tier,
-        plan_status: "active",
+        plan_status: "pending_payment",
         max_seats: maxSeats,
         storage_limit_mb: storageMb,
         billing_cycle: billingCycle,
@@ -96,11 +96,14 @@ export async function POST(req: NextRequest) {
       status: "Active",
     });
 
-    // 3. Update User Role
-    await pgDb
-      .update(schema.users)
-      .set({ role: "senior_advocate" })
-      .where(eq(schema.users.id, user.id));
+    // 3. Update User Role (preserve superadmin if already superadmin)
+    const nextRole = isSuperAdmin(user.role) ? user.role : "senior_advocate";
+    if (!isSuperAdmin(user.role)) {
+      await pgDb
+        .update(schema.users)
+        .set({ role: nextRole })
+        .where(eq(schema.users.id, user.id));
+    }
 
     // 4. Issue new JWT token with Chamber ID
     const authToken = signAuthToken({
@@ -108,7 +111,7 @@ export async function POST(req: NextRequest) {
       email: user.email || undefined,
       phone: user.phone || undefined,
       name: user.name,
-      role: "senior_advocate",
+      role: nextRole,
       chamberId: newChamber.id,
       planTier: newChamber.plan_tier,
     });

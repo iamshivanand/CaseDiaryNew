@@ -55,6 +55,7 @@ export type HomeStackParamList = {
   SettingsScreen: undefined;
   Settings: undefined;
   NotificationInbox: { initialCategory?: string } | undefined;
+  CommunityBoard: undefined;
   Login: { isFromOnboarding?: boolean } | undefined;
 };
 

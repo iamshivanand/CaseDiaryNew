@@ -4,16 +4,32 @@ import { pgDb } from "@/db/pgClient";
 import * as pgSchema from "@/db/pgSchema";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, and, ne } from "drizzle-orm";
 
 export async function GET(request: NextRequest) {
   try {
     const authUser = getAuthUser(request);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized. Authentication required." },
+        { status: 401 }
+      );
+    }
 
-    // 1. Authenticated Cloud User
-    if (authUser && authUser.userId && !authUser.isDemo) {
+    // 1. Authenticated Cloud User (explicit safe columns - never expose password_hash)
+    if (authUser.userId && !authUser.isDemo) {
       const [pgUser] = await pgDb
-        .select()
+        .select({
+          id: pgSchema.users.id,
+          name: pgSchema.users.name,
+          email: pgSchema.users.email,
+          phone: pgSchema.users.phone,
+          role: pgSchema.users.role,
+          barCouncilNumber: pgSchema.users.barCouncilNumber,
+          chamberAddress: pgSchema.users.chamberAddress,
+          avatar_url: pgSchema.users.avatar_url,
+          is_verified: pgSchema.users.is_verified,
+        })
         .from(pgSchema.users)
         .where(eq(pgSchema.users.id, authUser.userId))
         .limit(1);
@@ -34,7 +50,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // 2. Demo Sandbox Profile
+    // 2. Authenticated Demo Sandbox Profile
     const profile = db.select().from(schema.LawyerProfiles).get();
     const user = db.select().from(schema.Users).get();
 
@@ -65,6 +81,22 @@ export async function PUT(request: NextRequest) {
 
     // 1. Authenticated Cloud User
     if (authUser.userId && !authUser.isDemo) {
+      if (body.phone && String(body.phone).trim()) {
+        const cleanPhone = String(body.phone).trim();
+        const [dupPhone] = await pgDb
+          .select({ id: pgSchema.users.id })
+          .from(pgSchema.users)
+          .where(and(eq(pgSchema.users.phone, cleanPhone), ne(pgSchema.users.id, authUser.userId)))
+          .limit(1);
+
+        if (dupPhone) {
+          return NextResponse.json(
+            { success: false, error: "This phone number is already linked to another advocate account." },
+            { status: 409 }
+          );
+        }
+      }
+
       const [updatedUser] = await pgDb
         .update(pgSchema.users)
         .set({
@@ -75,7 +107,17 @@ export async function PUT(request: NextRequest) {
           updated_at: new Date(),
         })
         .where(eq(pgSchema.users.id, authUser.userId))
-        .returning();
+        .returning({
+          id: pgSchema.users.id,
+          name: pgSchema.users.name,
+          email: pgSchema.users.email,
+          phone: pgSchema.users.phone,
+          role: pgSchema.users.role,
+          barCouncilNumber: pgSchema.users.barCouncilNumber,
+          chamberAddress: pgSchema.users.chamberAddress,
+          avatar_url: pgSchema.users.avatar_url,
+          is_verified: pgSchema.users.is_verified,
+        });
 
       return NextResponse.json({
         success: true,

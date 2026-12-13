@@ -4,15 +4,21 @@ import { pgDb } from "@/db/pgClient";
 import * as pgSchema from "@/db/pgSchema";
 import { db as sqliteDb } from "@/db";
 import * as sqliteSchema from "@/db/schema";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, or } from "drizzle-orm";
 import { getTodayDateString, getTomorrowDateString } from "@/lib/utils";
 
 export async function GET(req: NextRequest) {
   try {
     const authUser = getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized. Authentication required." },
+        { status: 401 }
+      );
+    }
     const todayStr = getTodayDateString();
     const tomorrowStr = getTomorrowDateString();
-    const isDemo = !authUser || authUser.isDemo || !authUser.chamberId || authUser.chamberId === "demo-chamber-id";
+    const isDemo = authUser.isDemo || !authUser.chamberId || authUser.chamberId === "demo-chamber-id";
 
     let alerts: any[] = [];
 
@@ -156,6 +162,46 @@ export async function GET(req: NextRequest) {
           timestamp: "Today's Duty",
         });
       });
+
+      // 7. Pinned / Urgent Bar Community Aid & Notices
+      try {
+        const communityAlerts = await pgDb
+          .select()
+          .from(pgSchema.community_posts)
+          .where(
+            and(
+              eq(pgSchema.community_posts.status, "approved"),
+              or(
+                eq(pgSchema.community_posts.is_pinned, true),
+                eq(pgSchema.community_posts.is_urgent, true)
+              )
+            )
+          )
+          .orderBy(desc(pgSchema.community_posts.created_at))
+          .limit(5);
+
+        communityAlerts.forEach((post) => {
+          const typeLabel =
+            post.post_type === "monetary_aid"
+              ? "Monetary Aid"
+              : post.post_type === "poll"
+              ? "Bar Poll"
+              : "Bar Notice";
+          alerts.push({
+            id: `pg-community-${post.id}`,
+            title: `${typeLabel}: ${post.title}`,
+            body: post.description.slice(0, 120),
+            category: "community",
+            action_url: `/community`,
+            action_label: "Open Board",
+            is_urgent: post.is_urgent,
+            is_read: 0,
+            timestamp: post.category,
+          });
+        });
+      } catch {
+        // Community table may not be migrated yet
+      }
     }
 
     // =========================================================================

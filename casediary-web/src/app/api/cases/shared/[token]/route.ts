@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { pgDb } from "@/db/pgClient";
 import * as schema from "@/db/pgSchema";
 import { eq, and, desc } from "drizzle-orm";
+import { decryptWithShareToken } from "@/lib/crypto";
 
 export async function GET(
   req: NextRequest,
@@ -27,6 +28,7 @@ export async function GET(
         expiresAt: schema.case_shares.expires_at,
         isActive: schema.case_shares.is_active,
         sharedWithCounselName: schema.case_shares.shared_with_counsel_name,
+        encryptedBriefNotes: schema.case_shares.encrypted_brief_notes,
         sharedByUserName: schema.users.name,
         chamberName: schema.chambers.name,
       })
@@ -101,7 +103,19 @@ export async function GET(
       );
     }
 
-    const matter = caseList[0];
+    const rawMatter = caseList[0];
+    // Never decrypt with the owner's master key on an external share route:
+    // use only the per-share token-encrypted snapshot, or redact if encrypted.
+    const safeNotes = share.encryptedBriefNotes
+      ? decryptWithShareToken(share.encryptedBriefNotes, token)
+      : rawMatter.CaseNotes && !rawMatter.CaseNotes.startsWith("enc:v1:")
+      ? rawMatter.CaseNotes
+      : null;
+
+    const matter = {
+      ...rawMatter,
+      CaseNotes: safeNotes,
+    };
 
     // 3. Query Timeline (Exclude fee records from external counsel)
     const rawTimeline = await pgDb
@@ -121,8 +135,13 @@ export async function GET(
       )
       .orderBy(desc(schema.case_timeline.hearing_date));
 
-    // Filter out fee events for strict privacy
-    const timeline = rawTimeline.filter((t) => t.event_type !== "fee");
+    // Filter out fee events for strict privacy & never expose owner-encrypted ciphertext
+    const timeline = rawTimeline
+      .filter((t) => t.event_type !== "fee")
+      .map((t) => ({
+        ...t,
+        notes: t.notes && t.notes.startsWith("enc:v1:") ? null : t.notes,
+      }));
 
     // 4. Query Documents
     const documents = await pgDb
@@ -145,8 +164,8 @@ export async function GET(
       )
       .orderBy(desc(schema.case_documents.created_at));
 
-    // 5. Query Drafts / Pleadings
-    const drafts = await pgDb
+    // 5. Query Drafts / Pleadings (redact owner-encrypted HTML on external share links)
+    const rawDrafts = await pgDb
       .select({
         id: schema.document_drafts.id,
         title: schema.document_drafts.title,
@@ -159,6 +178,14 @@ export async function GET(
       .from(schema.document_drafts)
       .where(eq(schema.document_drafts.case_unique_id, matter.uniqueId))
       .orderBy(desc(schema.document_drafts.updated_at));
+
+    const drafts = rawDrafts.map((d) => ({
+      ...d,
+      html_content:
+        d.html_content && d.html_content.startsWith("enc:v1:")
+          ? "<p><em>Encrypted chamber draft — view inside CaseDiary Portal.</em></p>"
+          : d.html_content,
+    }));
 
     return NextResponse.json({
       success: true,

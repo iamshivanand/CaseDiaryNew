@@ -5,6 +5,7 @@ import * as pgSchema from "@/db/pgSchema";
 import { eq, and, gt, desc } from "drizzle-orm";
 import { db as sqliteDb } from "@/db";
 import * as sqliteSchema from "@/db/schema";
+import { encryptText, decryptText } from "@/lib/crypto";
 
 export async function GET(req: NextRequest) {
   try {
@@ -19,8 +20,48 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const since = searchParams.get("since"); // ISO date string
 
-    // 1. CLOUD SYNC (PostgreSQL in Docker for Authenticated Advocates)
+    // 1. CLOUD SYNC (PostgreSQL in Docker for Active Paid Chambers Only)
     if (authUser.chamberId && authUser.chamberId !== "demo-chamber-id") {
+      const [chamber] = await pgDb
+        .select({
+          plan_status: pgSchema.chambers.plan_status,
+          subscription_expires_at: pgSchema.chambers.subscription_expires_at,
+        })
+        .from(pgSchema.chambers)
+        .where(eq(pgSchema.chambers.id, authUser.chamberId))
+        .limit(1);
+
+      if (
+        chamber &&
+        chamber.plan_status === "active" &&
+        chamber.subscription_expires_at &&
+        new Date(chamber.subscription_expires_at) < new Date()
+      ) {
+        await pgDb
+          .update(pgSchema.chambers)
+          .set({ plan_status: "expired", updated_at: new Date() })
+          .where(eq(pgSchema.chambers.id, authUser.chamberId));
+        return NextResponse.json(
+          {
+            success: false,
+            offlineOnly: true,
+            error: "Your chamber subscription has expired. Renew on the Web Portal to continue Cloud Sync.",
+          },
+          { status: 403 }
+        );
+      }
+
+      if (!chamber || chamber.plan_status !== "active") {
+        return NextResponse.json(
+          {
+            success: false,
+            offlineOnly: true,
+            error: "Cloud sync requires an active subscription (Solo ₹99/mo or Chamber plans). Free mobile accounts are offline-only.",
+          },
+          { status: 403 }
+        );
+      }
+
       const conditions: any[] = [
         eq(pgSchema.cases.chamber_id, authUser.chamberId),
       ];
@@ -70,9 +111,19 @@ export async function GET(req: NextRequest) {
         source: "cloud_postgres",
         chamberId: authUser.chamberId,
         syncedAt: new Date().toISOString(),
-        cases: cloudCases,
-        timeline: cloudTimeline,
-        drafts: cloudDrafts,
+        cases: cloudCases.map((c) => ({
+          ...c,
+          CaseNotes: decryptText(c.CaseNotes),
+        })),
+        timeline: cloudTimeline.map((t) => ({
+          ...t,
+          notes: t.notes ? decryptText(t.notes) : t.notes,
+        })),
+        drafts: cloudDrafts.map((d) => ({
+          ...d,
+          html_content: d.html_content ? decryptText(d.html_content) : d.html_content,
+          prosemirror_json: d.prosemirror_json ? decryptText(d.prosemirror_json) : d.prosemirror_json,
+        })),
       });
     }
 
@@ -122,8 +173,48 @@ export async function POST(req: NextRequest) {
     let insertedCount = 0;
     let updatedCount = 0;
 
-    // 1. CLOUD SYNC (PostgreSQL in Docker for Authenticated Chambers)
+    // 1. CLOUD SYNC (PostgreSQL in Docker for Active Paid Chambers Only)
     if (authUser.chamberId && authUser.chamberId !== "demo-chamber-id") {
+      const [chamber] = await pgDb
+        .select({
+          plan_status: pgSchema.chambers.plan_status,
+          subscription_expires_at: pgSchema.chambers.subscription_expires_at,
+        })
+        .from(pgSchema.chambers)
+        .where(eq(pgSchema.chambers.id, authUser.chamberId))
+        .limit(1);
+
+      if (
+        chamber &&
+        chamber.plan_status === "active" &&
+        chamber.subscription_expires_at &&
+        new Date(chamber.subscription_expires_at) < new Date()
+      ) {
+        await pgDb
+          .update(pgSchema.chambers)
+          .set({ plan_status: "expired", updated_at: new Date() })
+          .where(eq(pgSchema.chambers.id, authUser.chamberId));
+        return NextResponse.json(
+          {
+            success: false,
+            offlineOnly: true,
+            error: "Your chamber subscription has expired. Renew on the Web Portal to continue Cloud Sync.",
+          },
+          { status: 403 }
+        );
+      }
+
+      if (!chamber || chamber.plan_status !== "active") {
+        return NextResponse.json(
+          {
+            success: false,
+            offlineOnly: true,
+            error: "Cloud sync requires an active subscription (Solo ₹99/mo or Chamber plans). Free mobile accounts are offline-only.",
+          },
+          { status: 403 }
+        );
+      }
+
       if (body.cases && Array.isArray(body.cases)) {
         for (const item of body.cases) {
           const uniqueId =
@@ -157,7 +248,7 @@ export async function POST(req: NextRequest) {
                 CaseStatus: item.CaseStatus || existing[0].CaseStatus,
                 Priority: item.Priority || existing[0].Priority,
                 case_stage: item.case_stage || existing[0].case_stage,
-                CaseNotes: item.CaseNotes || existing[0].CaseNotes,
+                CaseNotes: item.CaseNotes ? encryptText(item.CaseNotes) : existing[0].CaseNotes,
                 fee_paid:
                   item.fee_paid !== undefined
                     ? Number(item.fee_paid)
@@ -208,7 +299,7 @@ export async function POST(req: NextRequest) {
               total_fee: item.total_fee ? Number(item.total_fee) : 0,
               fee_paid: item.fee_paid ? Number(item.fee_paid) : 0,
               CaseDescription: item.CaseDescription || "",
-              CaseNotes: item.CaseNotes || "",
+              CaseNotes: item.CaseNotes ? encryptText(item.CaseNotes) : "",
             });
             insertedCount++;
           }

@@ -4,7 +4,8 @@ import { pgDb } from "@/db/pgClient";
 import * as pgSchema from "@/db/pgSchema";
 import { eq } from "drizzle-orm";
 import { createRazorpayOrder } from "@/lib/razorpay";
-import { PLANS } from "@/lib/plans";
+import { PlanTierId } from "@/lib/plans";
+import { getLivePlanById } from "@/lib/plansServer";
 
 export async function POST(req: NextRequest) {
   try {
@@ -17,19 +18,26 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json().catch(() => ({}));
-    const planTier = (body.planTier as "chamber_pro" | "firm_enterprise") || "chamber_pro";
-    const billingCycle = (body.billingCycle as "monthly" | "yearly") || "yearly";
+    const planTier = (body.planTier as PlanTierId) || "solo";
+    const billingCycle = (body.billingCycle as "monthly" | "yearly") || "monthly";
 
-    if (!PLANS[planTier] || (planTier as string) === "solo") {
+    if (!["solo", "chamber_pro", "firm_enterprise"].includes(planTier)) {
       return NextResponse.json(
-        { success: false, error: "Invalid plan selected for upgrade." },
+        { success: false, error: "Invalid plan selected." },
         { status: 400 }
       );
     }
 
-    const selectedPlan = PLANS[planTier];
+    const selectedPlan = await getLivePlanById(planTier);
     const amountInPaise =
       billingCycle === "yearly" ? selectedPlan.yearlyPaise : selectedPlan.monthlyPaise;
+
+    if (amountInPaise <= 0) {
+      return NextResponse.json(
+        { success: false, error: "Selected plan has zero payable amount." },
+        { status: 400 }
+      );
+    }
 
     // Demo Mode fallback for immediate testing without postgres if needed
     if (authUser.isDemo) {
@@ -76,13 +84,13 @@ export async function POST(req: NextRequest) {
         chamberName = chamber.name;
       }
     } else {
-      // Auto-create initial chamber if missing
+      // Auto-create initial chamber if missing (remains pending_payment until verified)
       const [newChamber] = await pgDb
         .insert(pgSchema.chambers)
         .values({
           name: `${user.name}'s Law Chamber`,
-          plan_tier: "solo",
-          plan_status: "active",
+          plan_tier: planTier,
+          plan_status: "pending_payment",
           max_seats: 1,
         })
         .returning();

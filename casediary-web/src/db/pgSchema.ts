@@ -9,6 +9,7 @@ import {
   real,
   timestamp,
   index,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 // ============================================================================
@@ -369,6 +370,7 @@ export const case_shares = pgTable(
     access_level: varchar("access_level", { length: 50 }).default("view_brief").notNull(), // "view_brief" | "co_counsel"
     shared_with_counsel_name: text("shared_with_counsel_name"),
     shared_with_email: varchar("shared_with_email", { length: 255 }),
+    encrypted_brief_notes: text("encrypted_brief_notes"),
     expires_at: timestamp("expires_at"),
     is_active: boolean("is_active").default(true).notNull(),
     created_at: timestamp("created_at").defaultNow().notNull(),
@@ -411,4 +413,128 @@ export const chamber_payments = pgTable(
     paymentStatusIdx: index("idx_payments_status").on(table.status),
   })
 );
+
+// ============================================================================
+// 13. ADVOCATE COMMUNITY NOTICEBOARD (MONETARY AID, NOTICES & POLLS)
+// ============================================================================
+export const community_posts = pgTable(
+  "community_posts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    author_user_id: uuid("author_user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    chamber_id: uuid("chamber_id").references(() => chambers.id, {
+      onDelete: "set null",
+    }),
+    post_type: varchar("post_type", { length: 30 }).notNull(), // "monetary_aid" | "notice" | "poll"
+    category: varchar("category", { length: 80 }).notNull(), // "Medical" | "Hardship" | "Bereavement" | "Bar Notice" | "Court Update" | "General Poll"
+    title: varchar("title", { length: 255 }).notNull(),
+    description: text("description").notNull(),
+    status: varchar("status", { length: 30 }).default("pending").notNull(), // "pending" | "approved" | "rejected" | "closed"
+    is_pinned: boolean("is_pinned").default(false).notNull(),
+    is_urgent: boolean("is_urgent").default(false).notNull(),
+    target_amount_inr: integer("target_amount_inr"),
+    raised_amount_inr: integer("raised_amount_inr").default(0).notNull(),
+    upi_id: varchar("upi_id", { length: 120 }),
+    upi_qr_url: text("upi_qr_url"),
+    attachment_url: text("attachment_url"),
+    attachment_name: varchar("attachment_name", { length: 255 }),
+    allow_multi_select: boolean("allow_multi_select").default(false).notNull(),
+    expires_at: timestamp("expires_at"),
+    reviewed_by: uuid("reviewed_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    reviewed_at: timestamp("reviewed_at"),
+    rejection_reason: text("rejection_reason"),
+    created_at: timestamp("created_at").defaultNow().notNull(),
+    updated_at: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    statusIdx: index("idx_community_posts_status").on(table.status),
+    typeIdx: index("idx_community_posts_type").on(table.post_type),
+    pinnedIdx: index("idx_community_posts_pinned").on(table.is_pinned),
+    authorIdx: index("idx_community_posts_author").on(table.author_user_id),
+  })
+);
+
+export const community_poll_options = pgTable(
+  "community_poll_options",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    post_id: uuid("post_id")
+      .references(() => community_posts.id, { onDelete: "cascade" })
+      .notNull(),
+    label: varchar("label", { length: 255 }).notNull(),
+    sort_order: integer("sort_order").default(0).notNull(),
+  },
+  (table) => ({
+    postIdx: index("idx_poll_options_post").on(table.post_id),
+  })
+);
+
+export const community_poll_votes = pgTable(
+  "community_poll_votes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    post_id: uuid("post_id")
+      .references(() => community_posts.id, { onDelete: "cascade" })
+      .notNull(),
+    option_id: uuid("option_id")
+      .references(() => community_poll_options.id, { onDelete: "cascade" })
+      .notNull(),
+    user_id: uuid("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    created_at: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    uniqueVoteIdx: uniqueIndex("idx_poll_votes_unique").on(
+      table.post_id,
+      table.option_id,
+      table.user_id
+    ),
+    postIdx: index("idx_poll_votes_post").on(table.post_id),
+  })
+);
+
+export const community_contributions = pgTable(
+  "community_contributions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    post_id: uuid("post_id")
+      .references(() => community_posts.id, { onDelete: "cascade" })
+      .notNull(),
+    contributor_user_id: uuid("contributor_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    payment_method: varchar("payment_method", { length: 30 }).notNull(), // "razorpay" | "upi_direct"
+    amount_inr: integer("amount_inr").notNull(),
+    is_anonymous: boolean("is_anonymous").default(false).notNull(),
+    razorpay_order_id: varchar("razorpay_order_id", { length: 100 }),
+    razorpay_payment_id: varchar("razorpay_payment_id", { length: 100 }),
+    utr_reference: varchar("utr_reference", { length: 100 }),
+    status: varchar("status", { length: 30 }).default("pending_verification").notNull(), // "pending_verification" | "verified" | "failed"
+    created_at: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    postIdx: index("idx_contributions_post").on(table.post_id),
+    orderIdx: index("idx_contributions_order").on(table.razorpay_order_id),
+    statusIdx: index("idx_contributions_status").on(table.status),
+  })
+);
+
+// ============================================================================
+// 14. DYNAMIC SUBSCRIPTION PLANS (SUPERADMIN-CONTROLLED PRICING)
+// ============================================================================
+export const subscription_plans = pgTable("subscription_plans", {
+  id: varchar("id", { length: 50 }).primaryKey(), // "solo" | "chamber_pro" | "firm_enterprise"
+  name: varchar("name", { length: 120 }).notNull(),
+  name_hindi: varchar("name_hindi", { length: 120 }).notNull(),
+  max_seats: integer("max_seats").notNull(),
+  monthly_amount: integer("monthly_amount").notNull(), // in INR
+  yearly_amount: integer("yearly_amount").notNull(), // in INR
+  features: text("features").notNull(), // JSON array of strings
+  updated_at: timestamp("updated_at").defaultNow().notNull(),
+});
 

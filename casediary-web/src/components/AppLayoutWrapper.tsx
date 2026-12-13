@@ -7,6 +7,7 @@ import { SuperAdminNavigation } from "@/components/SuperAdminNavigation";
 import { PublicNavbar } from "@/components/PublicNavbar";
 import { PublicLandingPage } from "@/components/PublicLandingPage";
 import { useAuth } from "@/context/AuthContext";
+import { isSuperAdmin } from "@/lib/auth";
 
 import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { PWAInstallPrompt } from "@/components/PWAInstallPrompt";
@@ -14,7 +15,7 @@ import { ChamberOnboardingModal } from "@/components/ChamberOnboardingModal";
 
 export function AppLayoutWrapper({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { isAuthenticated, isLoading } = useAuth();
+  const { user, isAuthenticated, isLoading } = useAuth();
 
   // 1. Auth routes (distraction-free, no sidebar or navbar)
   const isAuthRoute = pathname.startsWith("/auth/");
@@ -27,14 +28,18 @@ export function AppLayoutWrapper({ children }: { children: React.ReactNode }) {
     );
   }
 
-  // 1B. SuperAdmin Portal (dedicated administrative sidebar, no advocate tools)
+  // 1B. SuperAdmin Portal (dedicated administrative sidebar, only after SuperAdmin login)
   const isSuperAdminRoute = pathname.startsWith("/superadmin");
   if (isSuperAdminRoute) {
+    const canSeeAdminNav =
+      isAuthenticated && !user?.id?.startsWith("demo") && isSuperAdmin(user?.role);
     return (
       <div className="flex min-h-screen w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-        <Suspense fallback={null}>
-          <SuperAdminNavigation />
-        </Suspense>
+        {canSeeAdminNav && (
+          <Suspense fallback={null}>
+            <SuperAdminNavigation />
+          </Suspense>
+        )}
         <main className="flex-1 min-w-0 flex flex-col min-h-screen overflow-x-hidden">
           {children}
         </main>

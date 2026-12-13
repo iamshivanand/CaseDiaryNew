@@ -6,8 +6,16 @@ import { comparePassword, signAuthToken } from "@/lib/auth";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const { identifier, email, phone, password } = body;
+    let body: any;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: "Invalid JSON request body." },
+        { status: 400 }
+      );
+    }
+    const { identifier, email, phone, password } = body || {};
 
     const loginId = (identifier || email || phone || "").trim();
 
@@ -91,6 +99,7 @@ export async function POST(req: NextRequest) {
       success: true,
       message: "Login successful",
       token,
+      needsChamberSetup: !chamber || chamber.planStatus !== "active",
       user: {
         id: user.id,
         name: user.name,

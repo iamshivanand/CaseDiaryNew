@@ -7,6 +7,7 @@ import * as sqliteSchema from "@/db/schema";
 import { eq, desc, and, sql } from "drizzle-orm";
 import { generateWhatsAppHearingUpdate } from "@/lib/whatsapp";
 import { getTodayDateString } from "@/lib/utils";
+import { encryptText, decryptText } from "@/lib/crypto";
 
 interface Params {
   params: Promise<{ id: string }>;
@@ -15,8 +16,20 @@ interface Params {
 export async function GET(request: NextRequest, { params }: Params) {
   try {
     const authUser = getAuthUser(request);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized. Authentication required." },
+        { status: 401 }
+      );
+    }
     const { id } = await params;
     const caseId = Number(id);
+    if (!Number.isInteger(caseId) || caseId <= 0) {
+      return NextResponse.json(
+        { success: false, error: "Invalid case ID" },
+        { status: 400 }
+      );
+    }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 1. CLOUD POSTGRESQL (Authenticated Chamber)
@@ -55,7 +68,14 @@ export async function GET(request: NextRequest, { params }: Params) {
           desc(pgSchema.case_timeline.id)
         );
 
-      return NextResponse.json({ success: true, source: "cloud_postgres", timeline });
+      return NextResponse.json({
+        success: true,
+        source: "cloud_postgres",
+        timeline: timeline.map((entry) => ({
+          ...entry,
+          notes: entry.notes ? decryptText(entry.notes) : entry.notes,
+        })),
+      });
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -80,8 +100,20 @@ export async function GET(request: NextRequest, { params }: Params) {
 export async function POST(request: NextRequest, { params }: Params) {
   try {
     const authUser = getAuthUser(request);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized. Authentication required." },
+        { status: 401 }
+      );
+    }
     const { id } = await params;
     const caseId = Number(id);
+    if (!Number.isInteger(caseId) || caseId <= 0) {
+      return NextResponse.json(
+        { success: false, error: "Invalid case ID" },
+        { status: 400 }
+      );
+    }
     const body = await request.json();
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -111,7 +143,13 @@ export async function POST(request: NextRequest, { params }: Params) {
       const nextDate = body.nextDate || null;
       const notes = body.notes || "Hearing conducted";
       const stage = body.stage || targetCase.case_stage;
-      const amount = body.amount ? Number(body.amount) : 0;
+      const amount = body.amount !== undefined && body.amount !== null && body.amount !== "" ? Number(body.amount) : 0;
+      if (!Number.isFinite(amount) || amount < 0) {
+        return NextResponse.json(
+          { success: false, error: "Fee amount must be a valid non-negative number." },
+          { status: 400 }
+        );
+      }
       const payment_mode = body.payment_mode || null;
       const event_type = body.event_type || "hearing";
 
@@ -121,7 +159,7 @@ export async function POST(request: NextRequest, { params }: Params) {
           uniqueId: `timeline-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000)}`,
           case_unique_id: targetCase.uniqueId,
           hearing_date: hearingDate,
-          notes,
+          notes: encryptText(String(notes)),
           event_type,
           amount: amount > 0 ? amount : null,
           payment_mode,
@@ -164,7 +202,10 @@ export async function POST(request: NextRequest, { params }: Params) {
         success: true,
         source: "cloud_postgres",
         case: updatedCase,
-        timelineEntry,
+        timelineEntry: {
+          ...timelineEntry,
+          notes: timelineEntry.notes ? decryptText(timelineEntry.notes) : timelineEntry.notes,
+        },
         whatsappMessage,
         whatsappUrl: targetCase.ClientContactNumber
           ? `https://api.whatsapp.com/send?phone=${targetCase.ClientContactNumber.replace(/[^0-9]/g, "")}&text=${encodeURIComponent(whatsappMessage)}`
@@ -193,7 +234,13 @@ export async function POST(request: NextRequest, { params }: Params) {
     const nextDate = body.nextDate || null;
     const notes = body.notes || "Hearing conducted";
     const stage = body.stage || targetCase.case_stage;
-    const amount = body.amount ? Number(body.amount) : 0;
+    const amount = body.amount !== undefined && body.amount !== null && body.amount !== "" ? Number(body.amount) : 0;
+    if (!Number.isFinite(amount) || amount < 0) {
+      return NextResponse.json(
+        { success: false, error: "Fee amount must be a valid non-negative number." },
+        { status: 400 }
+      );
+    }
     const payment_mode = body.payment_mode || null;
     const event_type = body.event_type || "hearing";
 

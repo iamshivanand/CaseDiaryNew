@@ -28,6 +28,7 @@ import Animated, {
 
 import * as db from "../../DataBase";
 import { useTranslation } from "../../Providers/LanguageProvider";
+import { CommunityFloatingBanner } from "../CommonComponents/CommunityFloatingBanner";
 import { ThemeContext } from "../../Providers/ThemeProvider";
 import { useToast } from "../../Providers/ToastContext";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -99,6 +100,7 @@ const WelcomeCard = () => {
     try {
       const res = await syncCasesToCloud();
       if (res.success) {
+        DeviceEventEmitter.emit(CASE_UPDATED_EVENT);
         Alert.alert(
           "Cloud Sync Complete",
           `All courtroom cases are safely backed up to ${chamberName || "your Chamber"}!`
@@ -1003,6 +1005,7 @@ const DashboardScreen = () => {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.content}>
+          <CommunityFloatingBanner />
           <WelcomeCard />
           <VoiceSearchBar
             value={searchQuery}

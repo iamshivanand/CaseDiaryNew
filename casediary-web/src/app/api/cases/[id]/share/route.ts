@@ -4,6 +4,7 @@ import * as schema from "@/db/pgSchema";
 import { eq, and } from "drizzle-orm";
 import { verifyAuthToken, isSeniorAdvocate } from "@/lib/auth";
 import { generateQRCodeDataUrl } from "@/lib/qrcode";
+import { decryptText, encryptWithShareToken } from "@/lib/crypto";
 import crypto from "crypto";
 
 export async function POST(
@@ -26,8 +27,8 @@ export async function POST(
     }
 
     const payload = verifyAuthToken(token);
-    if (!payload || !payload.chamberId) {
-      return NextResponse.json({ success: false, error: "Valid chamber session required" }, { status: 401 });
+    if (!payload || !payload.chamberId || payload.chamberId === "demo-chamber-id") {
+      return NextResponse.json({ success: false, error: "Active paid chamber session required to share matters" }, { status: 400 });
     }
 
     // Verify case exists in user's chamber
@@ -54,6 +55,13 @@ export async function POST(
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + Number(expiresInDays || 30));
 
+    // Decrypt owner's private notes only during owner-authenticated share creation,
+    // then re-encrypt with the per-share token so the owner's master key is never shared.
+    const ownerPlainNotes = c.CaseNotes ? decryptText(c.CaseNotes) : null;
+    const encryptedBriefNotes = ownerPlainNotes
+      ? encryptWithShareToken(ownerPlainNotes, shareToken)
+      : null;
+
     const [newShare] = await pgDb
       .insert(schema.case_shares)
       .values({
@@ -65,6 +73,7 @@ export async function POST(
         access_level: access_level === "co_counsel" ? "co_counsel" : "view_brief",
         shared_with_counsel_name: shared_with_counsel_name?.trim() || null,
         shared_with_email: shared_with_email?.trim() || null,
+        encrypted_brief_notes: encryptedBriefNotes,
         expires_at: expiresAt,
         is_active: true,
       })
@@ -121,8 +130,8 @@ export async function GET(
     }
 
     const payload = verifyAuthToken(token);
-    if (!payload || !payload.chamberId) {
-      return NextResponse.json({ success: false, error: "Valid chamber session required" }, { status: 401 });
+    if (!payload || !payload.chamberId || payload.chamberId === "demo-chamber-id") {
+      return NextResponse.json({ success: false, error: "Active paid chamber session required to share matters" }, { status: 400 });
     }
 
     const origin =
@@ -197,8 +206,8 @@ export async function DELETE(
     }
 
     const payload = verifyAuthToken(token);
-    if (!payload || !payload.chamberId) {
-      return NextResponse.json({ success: false, error: "Valid chamber session required" }, { status: 401 });
+    if (!payload || !payload.chamberId || payload.chamberId === "demo-chamber-id") {
+      return NextResponse.json({ success: false, error: "Active paid chamber session required to share matters" }, { status: 400 });
     }
 
     await pgDb

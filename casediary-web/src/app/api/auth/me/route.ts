@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthUser } from "@/lib/auth";
+import { getAuthUser, isSuperAdmin } from "@/lib/auth";
 import { pgDb } from "@/db/pgClient";
 import * as schema from "@/db/pgSchema";
 import { eq } from "drizzle-orm";
@@ -78,6 +78,7 @@ export async function GET(req: NextRequest) {
         planTier: schema.chambers.plan_tier,
         maxSeats: schema.chambers.max_seats,
         planStatus: schema.chambers.plan_status,
+        subscriptionExpiresAt: schema.chambers.subscription_expires_at,
       })
       .from(schema.chamber_members)
       .innerJoin(
@@ -88,11 +89,25 @@ export async function GET(req: NextRequest) {
       .limit(1);
 
     const chamber = memberships[0] || null;
+    let effectivePlanStatus = chamber?.planStatus || null;
+
+    if (
+      chamber &&
+      effectivePlanStatus === "active" &&
+      chamber.subscriptionExpiresAt &&
+      new Date(chamber.subscriptionExpiresAt) < new Date()
+    ) {
+      effectivePlanStatus = "expired";
+      await pgDb
+        .update(schema.chambers)
+        .set({ plan_status: "expired", updated_at: new Date() })
+        .where(eq(schema.chambers.id, chamber.chamberId));
+    }
 
     return NextResponse.json({
       success: true,
       user,
-      needsChamberSetup: !chamber,
+      needsChamberSetup: !isSuperAdmin(user.role) && (!chamber || effectivePlanStatus !== "active"),
       chamber: chamber
         ? {
             id: chamber.chamberId,
@@ -100,7 +115,8 @@ export async function GET(req: NextRequest) {
             role: chamber.role,
             plan_tier: chamber.planTier,
             max_seats: chamber.maxSeats,
-            planStatus: chamber.planStatus,
+            plan_status: effectivePlanStatus,
+            subscription_expires_at: chamber.subscriptionExpiresAt,
           }
         : null,
     });

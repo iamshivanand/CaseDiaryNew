@@ -3,6 +3,7 @@
 import React, { useEffect, useState, use } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ChevronLeft,
   Calendar,
@@ -52,6 +53,7 @@ export default function CaseDetailsPage({ params }: PageProps) {
   const isSenior = isSeniorAdvocate(user?.role);
   const resolvedParams = use(params);
   const router = useRouter();
+  const queryClient = useQueryClient();
   const caseId = resolvedParams.id;
 
   const [data, setData] = useState<any>(null);
@@ -114,7 +116,7 @@ export default function CaseDetailsPage({ params }: PageProps) {
     fetchTeam();
   }, [caseId]);
 
-  const handleAssignMember = async (memberId: number | null) => {
+  const handleAssignMember = async (memberId: string | number | null) => {
     setUpdatingMember(true);
     try {
       const res = await apiFetch(`/api/cases/${caseId}`, {
@@ -164,7 +166,7 @@ export default function CaseDetailsPage({ params }: PageProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           case_id: Number(caseId),
-          member_id: Number(newDuty.member_id),
+          member_id: newDuty.member_id,
           duty_type: newDuty.duty_type,
           duty_date: newDuty.assigned_date || data?.case?.NextDate || new Date().toISOString().split("T")[0],
           notes: newDuty.notes + (newDuty.duty_type === "Pass-Over" && newDuty.pass_over_time ? ` (Pass-over till: ${newDuty.pass_over_time})` : ""),
@@ -220,6 +222,8 @@ export default function CaseDetailsPage({ params }: PageProps) {
       const res = await apiFetch(`/api/cases/${caseId}`, { method: "DELETE" });
       const json = await res.json();
       if (json.success) {
+        queryClient.invalidateQueries({ queryKey: ["cases"] });
+        queryClient.invalidateQueries({ queryKey: ["stats"] });
         toast.info(
           language === "en" ? "Case Dossier Removed" : "मामला हटाया गया",
           `"${data?.case?.CaseTitle || "Matter"}" ${language === "en" ? "has been removed from your active diary." : "आपकी सक्रिय डायरी से हटा दिया गया है।"}`

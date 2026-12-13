@@ -14,6 +14,10 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    if (authUser.chamberId === "demo-chamber-id" || authUser.isDemo) {
+      return NextResponse.json({ success: true, requests: [] });
+    }
+
     if (!isSeniorAdvocate(authUser)) {
       return NextResponse.json(
         { success: false, error: "Permission Denied: Only Senior Advocates can view chamber join requests." },

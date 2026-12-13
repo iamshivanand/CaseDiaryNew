@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSuperAdmin } from "@/lib/auth";
-import { PLANS } from "@/lib/plans";
+import { getLivePlans } from "@/lib/plansServer";
 import { pgDb } from "@/db/pgClient";
 import * as schema from "@/db/pgSchema";
 import { sql, desc, eq } from "drizzle-orm";
@@ -18,7 +18,10 @@ export async function GET(req: NextRequest) {
     // 1. Total counts
     const [userCountResult] = await pgDb.select({ count: sql<number>`count(*)` }).from(schema.users);
     const [chamberCountResult] = await pgDb.select({ count: sql<number>`count(*)` }).from(schema.chambers);
-    const [caseCountResult] = await pgDb.select({ count: sql<number>`count(*)` }).from(schema.cases);
+    const [caseCountResult] = await pgDb
+      .select({ count: sql<number>`count(*)` })
+      .from(schema.cases)
+      .where(eq(schema.cases.is_deleted, false));
 
     // 2. Plan Tier Breakdown
     const planTierCounts = await pgDb
@@ -35,6 +38,9 @@ export async function GET(req: NextRequest) {
     let enterpriseCount = 0;
     let activeCount = 0;
     let trialCount = 0;
+    let activeSoloCount = 0;
+    let activeProCount = 0;
+    let activeEnterpriseCount = 0;
 
     for (const row of planTierCounts) {
       const c = Number(row.count) || 0;
@@ -42,8 +48,14 @@ export async function GET(req: NextRequest) {
       else if (row.planTier === "firm_enterprise") enterpriseCount += c;
       else soloCount += c;
 
-      if (row.status === "active") activeCount += c;
-      else if (row.status === "trial") trialCount += c;
+      if (row.status === "active") {
+        activeCount += c;
+        if (row.planTier === "chamber_pro") activeProCount += c;
+        else if (row.planTier === "firm_enterprise") activeEnterpriseCount += c;
+        else activeSoloCount += c;
+      } else if (row.status === "trial") {
+        trialCount += c;
+      }
     }
 
     // 3. Payment & Revenue Metrics
@@ -58,10 +70,12 @@ export async function GET(req: NextRequest) {
     const totalRevenueInr = Math.round((Number(paymentAgg?.totalRevenuePaise) || 0) / 100);
     const paidCount = Number(paymentAgg?.paidOrdersCount) || 0;
 
-    // Calculate approximate MRR & ARR from active paid chambers using canonical PLANS
-    const proArr = proCount * PLANS.chamber_pro.yearlyAmount;
-    const entArr = enterpriseCount * PLANS.firm_enterprise.yearlyAmount;
-    const estArr = proArr + entArr;
+    // Calculate approximate MRR & ARR strictly from active paid chambers using live DB plans
+    const livePlans = await getLivePlans();
+    const soloArr = activeSoloCount * livePlans.solo.yearlyAmount;
+    const proArr = activeProCount * livePlans.chamber_pro.yearlyAmount;
+    const entArr = activeEnterpriseCount * livePlans.firm_enterprise.yearlyAmount;
+    const estArr = soloArr + proArr + entArr;
     const estMrr = Math.round(estArr / 12);
 
     // 4. Active Sessions Radar

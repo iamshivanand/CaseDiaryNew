@@ -20,6 +20,7 @@ import { ChamberAuthGuard } from "@/components/ChamberAuthGuard";
 import { useLanguage } from "@/context/LanguageContext";
 import { useAuth } from "@/context/AuthContext";
 import { isSeniorAdvocate } from "@/lib/auth";
+import { apiFetch } from "@/lib/apiClient";
 
 export default function FinanceLedgerPage() {
   const { t, language } = useLanguage();
@@ -36,13 +37,19 @@ export default function FinanceLedgerPage() {
       return;
     }
     Promise.all([
-      fetch("/api/stats").then((r) => r.json()),
-      fetch("/api/cases?limit=all").then((r) => r.json()),
-    ]).then(([statsData, casesData]) => {
-      if (statsData.success) setStats(statsData.stats);
-      if (casesData.success) setCases(casesData.cases);
-      setLoading(false);
-    });
+      apiFetch("/api/stats").then((r) => r.json()),
+      apiFetch("/api/cases?limit=all").then((r) => r.json()),
+    ])
+      .then(([statsData, casesData]) => {
+        if (statsData.success) setStats(statsData.stats);
+        if (casesData.success) setCases(casesData.cases);
+      })
+      .catch((err) => {
+        console.error("Finance ledger fetch failed:", err);
+      })
+      .finally(() => {
+        setLoading(false);
+      });
   }, [isSenior]);
 
   if (!isSenior) {

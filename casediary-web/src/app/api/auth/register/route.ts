@@ -6,7 +6,15 @@ import { hashPassword, signAuthToken } from "@/lib/auth";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
+    let body: any;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: "Invalid JSON request body." },
+        { status: 400 }
+      );
+    }
     const {
       name,
       email,
@@ -53,9 +61,8 @@ export async function POST(req: NextRequest) {
     // 2. Hash password
     const passwordHash = await hashPassword(password);
 
-    // 3. Create Chamber Organization (Default to 'solo' tier for public registration)
+    // 3. Create Chamber Organization (pending_payment until Razorpay Checkout completes)
     const defaultChamberName = chamberName?.trim() || `${name.trim()}'s Law Chamber`;
-    // Prevent unauthenticated plan escalation: initial self-registration starts on 'solo'
     const assignedTier = "solo";
     const maxSeats = 1;
     const storageLimitMb = 5120;
@@ -65,7 +72,7 @@ export async function POST(req: NextRequest) {
       .values({
         name: defaultChamberName,
         plan_tier: assignedTier,
-        plan_status: "active",
+        plan_status: "pending_payment",
         max_seats: maxSeats,
         storage_limit_mb: storageLimitMb,
       })
@@ -120,10 +127,12 @@ export async function POST(req: NextRequest) {
         role: newUser.role,
         barCouncilNumber: newUser.barCouncilNumber,
       },
+      needsChamberSetup: true,
       chamber: {
         id: newChamber.id,
         name: newChamber.name,
         plan_tier: newChamber.plan_tier,
+        plan_status: newChamber.plan_status,
         max_seats: newChamber.max_seats,
       },
     });

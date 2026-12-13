@@ -14,8 +14,14 @@ export async function GET(request: NextRequest, { params }: Params) {
   try {
     const { id } = await params;
     const authUser = getAuthUser(request);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized. Authentication token required." },
+        { status: 401 }
+      );
+    }
 
-    if (authUser && authUser.chamberId) {
+    if (authUser.chamberId && authUser.chamberId !== "demo-chamber-id") {
       const [pgMember] = await pgDb
         .select()
         .from(pgSchema.chamber_members)
@@ -27,15 +33,20 @@ export async function GET(request: NextRequest, { params }: Params) {
         )
         .limit(1);
 
-      if (pgMember) {
-        return NextResponse.json({ success: true, member: pgMember });
+      if (!pgMember) {
+        return NextResponse.json({ success: false, error: "Member not found" }, { status: 404 });
       }
+      return NextResponse.json({ success: true, member: pgMember });
     }
 
+    const memberId = Number(id);
+    if (!Number.isInteger(memberId) || memberId <= 0) {
+      return NextResponse.json({ success: false, error: "Invalid member ID" }, { status: 400 });
+    }
     const member = db
       .select()
       .from(schema.ChamberMembers)
-      .where(eq(schema.ChamberMembers.id, Number(id)))
+      .where(eq(schema.ChamberMembers.id, memberId))
       .get();
 
     if (!member) {
@@ -71,7 +82,7 @@ export async function PUT(request: NextRequest, { params }: Params) {
     const { id } = await params;
     const body = await request.json();
 
-    if (authUser && authUser.chamberId) {
+    if (authUser && authUser.chamberId && authUser.chamberId !== "demo-chamber-id") {
       const [updatedPg] = await pgDb
         .update(pgSchema.chamber_members)
         .set({
@@ -91,12 +102,16 @@ export async function PUT(request: NextRequest, { params }: Params) {
         )
         .returning();
 
-      if (updatedPg) {
-        return NextResponse.json({ success: true, member: updatedPg });
+      if (!updatedPg) {
+        return NextResponse.json({ success: false, error: "Member not found in your chamber." }, { status: 404 });
       }
+      return NextResponse.json({ success: true, member: updatedPg });
     }
 
     const memberId = Number(id);
+    if (!Number.isInteger(memberId) || memberId <= 0) {
+      return NextResponse.json({ success: false, error: "Invalid member ID" }, { status: 400 });
+    }
     const existing = db
       .select()
       .from(schema.ChamberMembers)
@@ -150,7 +165,7 @@ export async function DELETE(request: NextRequest, { params }: Params) {
 
     const { id } = await params;
 
-    if (authUser && authUser.chamberId) {
+    if (authUser && authUser.chamberId && authUser.chamberId !== "demo-chamber-id") {
       const [member] = await pgDb
         .select()
         .from(pgSchema.chamber_members)

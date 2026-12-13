@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import { useLanguage } from "@/context/LanguageContext";
+import { apiFetch } from "@/lib/apiClient";
 
 interface ChamberInviteModalProps {
   isOpen: boolean;
@@ -84,7 +85,7 @@ export function ChamberInviteModal({
 
     setEmailSubmitting(true);
     try {
-      const res = await fetch("/api/team", {
+      const res = await apiFetch("/api/team", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -128,7 +129,7 @@ export function ChamberInviteModal({
     setInviteError(null);
 
     try {
-      const res = await fetch("/api/team/invite", {
+      const res = await apiFetch("/api/team/invite", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

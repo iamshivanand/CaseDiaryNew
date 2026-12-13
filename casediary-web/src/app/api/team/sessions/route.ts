@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { pgDb } from "@/db/pgClient";
 import * as schema from "@/db/pgSchema";
 import { eq, and, desc, sql } from "drizzle-orm";
-import { verifyAuthToken, isSeniorAdvocate } from "@/lib/auth";
+import { verifyAuthToken, isSeniorAdvocate, revokeTokenHash } from "@/lib/auth";
 import crypto from "crypto";
 
 export async function GET(req: NextRequest) {
@@ -24,6 +24,14 @@ export async function GET(req: NextRequest) {
         { success: false, error: "Valid chamber session required." },
         { status: 401 }
       );
+    }
+
+    if (payload.chamberId === "demo-chamber-id" || payload.isDemo) {
+      return NextResponse.json({
+        success: true,
+        sessions: [],
+        chamber: null,
+      });
     }
 
     const currentTokenHash = crypto.createHash("sha256").update(token).digest("hex");
@@ -136,6 +144,14 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
+    if (payload.chamberId === "demo-chamber-id" || payload.isDemo) {
+      return NextResponse.json({
+        success: true,
+        sessions: [],
+        chamber: null,
+      });
+    }
+
     const { searchParams } = new URL(req.url);
     const sessionId = searchParams.get("sessionId");
 
@@ -183,6 +199,7 @@ export async function DELETE(req: NextRequest) {
     }
 
     // Revoke the session
+    revokeTokenHash(sess.session_token_hash);
     await pgDb
       .update(schema.chamber_active_sessions)
       .set({ is_active: false })

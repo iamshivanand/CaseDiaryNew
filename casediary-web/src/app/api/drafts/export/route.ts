@@ -1,18 +1,45 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getAuthUser } from "@/lib/auth";
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function sanitizeDraftHtml(html: string): string {
+  return html
+    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
+    .replace(/\son\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/javascript:/gi, "");
+}
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const { title, html_content, format = "doc" } = body;
+    const authUser = getAuthUser(request);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized. Authentication required." },
+        { status: 401 }
+      );
+    }
 
-    const documentTitle = title || "Legal_Draft";
+    const body = await request.json();
+    const { title, html_content } = body;
+
+    const documentTitle = String(title || "Legal_Draft");
+    const safeTitle = escapeHtml(documentTitle);
+    const sanitizedBody = sanitizeDraftHtml(String(html_content || ""));
 
     // Format as Microsoft Word compatible HTML document envelope
     const wordDocumentHtml = `
       <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
       <head>
         <meta charset='utf-8'>
-        <title>${documentTitle}</title>
+        <title>${safeTitle}</title>
         <!--[if gte mso 9]>
         <xml>
         <w:WordDocument>
@@ -75,7 +102,7 @@ export async function POST(request: NextRequest) {
       </head>
       <body>
         <div class="Section1">
-          ${(html_content || "")
+          ${sanitizedBody
             .replace(/<p><\/p>/gi, "<p>&nbsp;</p>")
             .replace(/<p><br\s*\/?>\s*<\/p>/gi, "<p>&nbsp;</p>")
             .replace(/  /g, " &nbsp;")}

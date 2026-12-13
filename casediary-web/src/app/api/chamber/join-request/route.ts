@@ -119,6 +119,9 @@ export async function POST(req: NextRequest) {
       .select({
         chamberId: schema.chambers.id,
         chamberName: schema.chambers.name,
+        planTier: schema.chambers.plan_tier,
+        planStatus: schema.chambers.plan_status,
+        maxSeats: schema.chambers.max_seats,
         role: schema.chamber_members.role,
       })
       .from(schema.chamber_members)
@@ -140,6 +143,26 @@ export async function POST(req: NextRequest) {
     }
 
     const targetChamber = memberships[0];
+
+    if (targetChamber.planStatus !== "active") {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `${targetChamber.chamberName} does not have an active paid subscription yet.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    if (targetChamber.maxSeats <= 1 || targetChamber.planTier === "solo") {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `${targetChamber.chamberName} is on a 1-seat Solo plan and cannot add associates until upgraded.`,
+        },
+        { status: 400 }
+      );
+    }
 
     // 3. Check if user is already a member of this chamber
     const alreadyMember = await pgDb

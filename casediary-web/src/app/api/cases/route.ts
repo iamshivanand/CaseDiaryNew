@@ -6,10 +6,17 @@ import { db as sqliteDb } from "@/db";
 import * as sqliteSchema from "@/db/schema";
 import { and, desc, eq, isNull, or, sql, ilike, like } from "drizzle-orm";
 import { getTodayDateString, getTomorrowDateString, getYesterdayDateString } from "@/lib/utils";
+import { encryptText, decryptText } from "@/lib/crypto";
 
 export async function GET(request: NextRequest) {
   try {
     const authUser = getAuthUser(request);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized. Authentication required." },
+        { status: 401 }
+      );
+    }
     const { searchParams } = new URL(request.url);
     const filter = searchParams.get("filter");
     const search = searchParams.get("search")?.trim();
@@ -120,7 +127,10 @@ export async function GET(request: NextRequest) {
         page: isAll ? 1 : page,
         limit: isAll ? totalCount : limit,
         totalPages: isAll ? 1 : Math.ceil(totalCount / limit) || 1,
-        cases: casesList,
+        cases: casesList.map((c) => ({
+          ...c,
+          CaseNotes: decryptText(c.CaseNotes),
+        })),
       });
     }
 
@@ -290,7 +300,7 @@ export async function POST(request: NextRequest) {
           date_fee: body.date_fee ? Number(body.date_fee) : 0,
           date_fee_collected: body.date_fee_collected ? Number(body.date_fee_collected) : 0,
           CaseDescription: body.CaseDescription || "",
-          CaseNotes: body.CaseNotes || "",
+          CaseNotes: body.CaseNotes ? encryptText(body.CaseNotes) : "",
           is_deleted: false,
         })
         .returning();
@@ -309,7 +319,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         success: true,
         source: "cloud_postgres",
-        case: newCase,
+        case: { ...newCase, CaseNotes: decryptText(newCase.CaseNotes) },
         message: "Case successfully added to your chamber diary",
       });
     }

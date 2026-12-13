@@ -10,6 +10,12 @@ import { getTodayDateString } from "@/lib/utils";
 export async function GET(req: NextRequest) {
   try {
     const authUser = getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized. Authentication required." },
+        { status: 401 }
+      );
+    }
     const todayStr = getTodayDateString();
 
     // 1. CLOUD POSTGRES (Authenticated Chamber)
@@ -34,7 +40,7 @@ export async function GET(req: NextRequest) {
               tier: chamber.plan_tier,
               status: chamber.plan_status,
               maxSeats: chamber.max_seats,
-              usedSeats: members.length,
+              usedSeats: new Set(members.map((m) => m.user_id)).size,
               storageMb: chamber.storage_limit_mb,
             }
           : null,
@@ -123,22 +129,36 @@ export async function POST(request: NextRequest) {
         .where(eq(pgSchema.chambers.id, authUser.chamberId))
         .limit(1);
 
-      if (chamber) {
-        const existingMembers = await pgDb
-          .select()
-          .from(pgSchema.chamber_members)
-          .where(eq(pgSchema.chamber_members.chamber_id, authUser.chamberId));
+      if (!chamber || chamber.plan_status !== "active") {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Your chamber subscription is not active. Please complete payment before adding associates.",
+            isPlanLimit: true,
+          },
+          { status: 403 }
+        );
+      }
 
-        if (existingMembers.length >= chamber.max_seats) {
-          return NextResponse.json(
-            {
-              success: false,
-              error: `Chamber seat limit reached (${chamber.max_seats} seats on ${chamber.plan_tier.toUpperCase()} plan). Upgrade to Chamber Pro for up to 5 seats or Firm Enterprise for 25 seats.`,
-              isPlanLimit: true,
-            },
-            { status: 403 }
-          );
-        }
+      const [{ count: activeMemberCount }] = await pgDb
+        .select({ count: drizzleSql<number>`count(distinct ${pgSchema.chamber_members.user_id})` })
+        .from(pgSchema.chamber_members)
+        .where(
+          and(
+            eq(pgSchema.chamber_members.chamber_id, authUser.chamberId),
+            eq(pgSchema.chamber_members.status, "Active")
+          )
+        );
+
+      if (Number(activeMemberCount || 0) >= chamber.max_seats) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Chamber seat limit reached (${chamber.max_seats} seats on ${chamber.plan_tier.toUpperCase()} plan). Upgrade to Chamber Pro for up to 5 seats or Firm Enterprise for 25 seats.`,
+            isPlanLimit: true,
+          },
+          { status: 403 }
+        );
       }
 
       const rawEmail = (body.email || "").toLowerCase().trim();

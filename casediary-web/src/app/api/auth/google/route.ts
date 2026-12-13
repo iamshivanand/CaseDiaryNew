@@ -144,7 +144,7 @@ export async function POST(req: NextRequest) {
         .values({
           name: `${verifiedName}'s Law Chamber`,
           plan_tier: "solo",
-          plan_status: "active",
+          plan_status: "pending_payment",
           max_seats: 1,
           storage_limit_mb: 5120,
         })
@@ -195,6 +195,7 @@ export async function POST(req: NextRequest) {
       success: true,
       message: "Google authentication successful",
       isNewUser: existingUsers.length === 0,
+      needsChamberSetup: !chamber || chamber.planStatus !== "active",
       token: appToken,
       user: {
         id: user.id,

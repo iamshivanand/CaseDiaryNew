@@ -40,6 +40,7 @@ export async function POST(req: NextRequest) {
         maxUses: schema.chamber_invitations.max_uses,
         chamberName: schema.chambers.name,
         planTier: schema.chambers.plan_tier,
+        planStatus: schema.chambers.plan_status,
         maxSeats: schema.chambers.max_seats,
       })
       .from(schema.chamber_invitations)
@@ -59,6 +60,16 @@ export async function POST(req: NextRequest) {
 
     const invite = invites[0];
     const now = new Date();
+
+    if (invite.planStatus !== "active") {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "This chamber's subscription is currently inactive. Ask the Senior Advocate to activate their plan.",
+        },
+        { status: 403 }
+      );
+    }
 
     if (invite.status !== "active" || invite.usedCount >= invite.maxUses) {
       return NextResponse.json(
@@ -117,9 +128,31 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 3. Check chamber seat capacity
+    // 2B. Also prevent duplicate membership by email or phone in this chamber
+    const dupConds = [];
+    if (email && email.trim()) {
+      dupConds.push(eq(schema.chamber_members.email, email.trim().toLowerCase()));
+    }
+    if (phone && phone.trim()) {
+      dupConds.push(eq(schema.chamber_members.phone, phone.trim()));
+    }
+    if (dupConds.length > 0) {
+      const dupByContact = await pgDb
+        .select()
+        .from(schema.chamber_members)
+        .where(and(eq(schema.chamber_members.chamber_id, invite.chamberId), or(...dupConds)))
+        .limit(1);
+      if (dupByContact.length > 0) {
+        return NextResponse.json(
+          { success: false, error: "An advocate with this email or phone is already enrolled in this chamber." },
+          { status: 409 }
+        );
+      }
+    }
+
+    // 3. Check chamber unique seat capacity
     const memberCountRes = await pgDb
-      .select({ count: sql<number>`count(*)` })
+      .select({ count: sql<number>`count(distinct ${schema.chamber_members.user_id})` })
       .from(schema.chamber_members)
       .where(
         and(

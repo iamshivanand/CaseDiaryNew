@@ -29,6 +29,7 @@ import {
   LogOut,
   Languages,
   Lock,
+  HeartHandshake,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { QuickSearchDialog } from "./QuickSearchDialog";
@@ -46,7 +47,7 @@ export function Navigation() {
   const { language, setLanguage, t } = useLanguage();
   const { user, isAuthenticated, logout } = useAuth();
   const isSenior = isSeniorAdvocate(user?.role);
-  const isSuper = isSuperAdmin(user?.role) || user?.email === "gangwar.shiv@gmail.com" || user?.id?.startsWith("demo");
+  const isSuper = isSuperAdmin(user?.role);
   const toast = useToast();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -127,6 +128,7 @@ export function Navigation() {
     { label: t("legalDrafting"), href: "/drafts", icon: FileEdit, badge: "Word/Docs", color: "text-fuchsia-500 dark:text-fuchsia-400" },
     { label: t("feeLedger"), href: "/finance", icon: DollarSign, color: "text-emerald-600 dark:text-emerald-400", seniorOnly: true },
     { label: t("ecourtsSync"), href: "/sync", icon: RefreshCw, color: "text-indigo-500 dark:text-indigo-400" },
+    { label: language === "en" ? "Community & Aid" : "समुदाय और सहायता", href: "/community", icon: HeartHandshake, badge: "Bar", color: "text-rose-500 dark:text-rose-400" },
   ];
 
   // Public tools & knowledge (No login needed)
@@ -408,7 +410,7 @@ export function Navigation() {
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                   </div>
                   <p className="text-[10px] text-zinc-500 dark:text-zinc-400 font-medium truncate">
-                    {user?.role || t("seniorAdvocate")} • {user?.enrollment || "D/1248/2012"}
+                    {user?.role || t("seniorAdvocate")} • {user?.barCouncilNumber || user?.enrollment || (language === "en" ? "Verified Counsel" : "पंजीकृत अधिवक्ता")}
                   </p>
                 </div>
               </div>

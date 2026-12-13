@@ -10,6 +10,12 @@ import { getTodayDateString, getTomorrowDateString, getYesterdayDateString } fro
 export async function GET(request: NextRequest) {
   try {
     const authUser = getAuthUser(request);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized. Authentication required." },
+        { status: 401 }
+      );
+    }
     const isSenior = isSeniorAdvocate(authUser);
     const todayStr = getTodayDateString();
     const tomorrowStr = getTomorrowDateString();

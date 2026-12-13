@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   ShieldCheck,
   Sparkles,
@@ -9,6 +11,7 @@ import {
   Building,
   Zap,
   ArrowRight,
+  ArrowLeft,
   UserCheck,
   UserPlus,
   Mail,
@@ -22,16 +25,65 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
+import { isSuperAdmin } from "@/lib/auth";
+import { PLANS, PlanConfig, PlanTierId } from "@/lib/plans";
+import { PlayStorePromoBanner } from "@/components/PlayStorePromoBanner";
+import { useRazorpayCheckout } from "@/lib/useRazorpayCheckout";
+import { apiFetch } from "@/lib/apiClient";
 
 export function ChamberOnboardingModal() {
-  const { user, isAuthenticated, login, refreshProfile } = useAuth();
+  const router = useRouter();
+  const { user, isAuthenticated, login, logout, refreshProfile } = useAuth();
   const { language } = useLanguage();
+  const { startCheckout, isProcessing } = useRazorpayCheckout();
 
-  const [onboardingTab, setOnboardingTab] = useState<"create" | "join">("create");
+  const [onboardingTab, setOnboardingTab] = useState<"create" | "join">(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const d = JSON.parse(localStorage.getItem("advocase_onboarding_draft") || "{}");
+        if (d.onboardingTab === "join") return "join";
+      } catch {}
+    }
+    return "create";
+  });
+  const [livePlans, setLivePlans] = useState<Record<PlanTierId, PlanConfig>>(PLANS);
+  const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const d = JSON.parse(localStorage.getItem("advocase_onboarding_draft") || "{}");
+        if (d.billingCycle === "yearly") return "yearly";
+      } catch {}
+    }
+    return "monthly";
+  });
 
   // Create Chamber State
-  const [selectedPlan, setSelectedPlan] = useState<"solo" | "chamber_pro" | "firm_enterprise">("chamber_pro");
-  const [chamberName, setChamberName] = useState("");
+  const [selectedPlan, setSelectedPlan] = useState<"solo" | "chamber_pro" | "firm_enterprise">(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const d = JSON.parse(localStorage.getItem("advocase_onboarding_draft") || "{}");
+        if (["solo", "chamber_pro", "firm_enterprise"].includes(d.selectedPlan)) return d.selectedPlan;
+      } catch {}
+    }
+    return "solo";
+  });
+  const [chamberName, setChamberName] = useState(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const d = JSON.parse(localStorage.getItem("advocase_onboarding_draft") || "{}");
+        if (typeof d.chamberName === "string") return d.chamberName;
+      } catch {}
+    }
+    return "";
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    localStorage.setItem(
+      "advocase_onboarding_draft",
+      JSON.stringify({ onboardingTab, billingCycle, selectedPlan, chamberName })
+    );
+  }, [onboardingTab, billingCycle, selectedPlan, chamberName]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -65,7 +117,7 @@ export function ChamberOnboardingModal() {
   // Check for existing pending join request on load
   const fetchPendingRequest = async () => {
     try {
-      const res = await fetch("/api/chamber/join-request");
+      const res = await apiFetch("/api/chamber/join-request");
       const data = await res.json();
       if (data.success && data.pendingRequest) {
         setPendingRequest(data.pendingRequest);
@@ -81,13 +133,30 @@ export function ChamberOnboardingModal() {
   };
 
   useEffect(() => {
+    fetch("/api/plans")
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.success && data.plans) setLivePlans(data.plans);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (isAuthenticated) {
       fetchPendingRequest();
     }
   }, [isAuthenticated]);
 
-  // Show only if authenticated and either needsChamberSetup is true or user has no chamber
-  const shouldShow = isAuthenticated && (user?.needsChamberSetup === true || !user?.chamber);
+  // Show only if authenticated, not SuperAdmin, not Demo, and user does not yet have an active paid chamber plan
+  const isDemoUser =
+    Boolean(user?.id?.startsWith("demo")) || user?.chamber?.id === "demo-chamber-id";
+  const shouldShow =
+    isAuthenticated &&
+    !isSuperAdmin(user?.role) &&
+    !isDemoUser &&
+    (user?.needsChamberSetup === true ||
+      !user?.chamber ||
+      user?.chamber?.plan_status !== "active");
 
   if (!shouldShow) return null;
 
@@ -97,23 +166,43 @@ export function ChamberOnboardingModal() {
     setErrorMessage(null);
 
     try {
-      const res = await fetch("/api/chamber/setup", {
+      // 1. Ensure chamber record exists (starts on solo until Razorpay payment completes)
+      const res = await apiFetch("/api/chamber/setup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           chamberName: chamberName.trim() || `${user?.name || "Advocate"}'s Law Chambers`,
-          planTier: selectedPlan,
-          billingCycle: "yearly",
+          planTier: "solo",
+          billingCycle,
         }),
       });
 
       const data = await res.json();
-      if (data.success && data.user) {
-        login(data.user);
-        await refreshProfile();
-      } else {
-        setErrorMessage(data.error || "Failed to initialize chamber workspace. Please try again.");
+      if (res.status === 401) {
+        logout();
+        router.push("/auth/login");
+        return;
       }
+      if (!data.success) {
+        setErrorMessage(data.error || "Failed to initialize chamber workspace. Please try again.");
+        return;
+      }
+
+      const refreshedToken = data.token || data.user?.token;
+      if (refreshedToken && typeof window !== "undefined") {
+        localStorage.setItem("advocase_token", refreshedToken);
+      }
+
+      // 2. Launch Razorpay Test Checkout for the selected plan (₹99 Solo / Pro / Enterprise)
+      await startCheckout({
+        planTier: selectedPlan,
+        billingCycle,
+        onSuccess: async () => {
+          localStorage.removeItem("advocase_onboarding_draft");
+          if (data.user) login(data.user);
+          await refreshProfile();
+        },
+      });
     } catch (err: any) {
       setErrorMessage("Network error during chamber activation. Please check your connection.");
     } finally {
@@ -133,7 +222,7 @@ export function ChamberOnboardingModal() {
 
     setJoinSubmitting(true);
     try {
-      const res = await fetch("/api/chamber/join-request", {
+      const res = await apiFetch("/api/chamber/join-request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(joinForm),
@@ -156,7 +245,7 @@ export function ChamberOnboardingModal() {
   const handleWithdrawRequest = async () => {
     if (!confirm("Are you sure you want to withdraw this chamber join request?")) return;
     try {
-      const res = await fetch("/api/chamber/join-request", { method: "DELETE" });
+      const res = await apiFetch("/api/chamber/join-request", { method: "DELETE" });
       const data = await res.json();
       if (data.success) {
         setPendingRequest(null);
@@ -174,8 +263,38 @@ export function ChamberOnboardingModal() {
         {/* Glow Header Accent */}
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-3/4 h-32 bg-amber-500/15 blur-3xl pointer-events-none rounded-full" />
 
+        {/* Top Back / Navigation Bar */}
+        <div className="relative z-10 flex items-center justify-between px-6 pt-5 pb-1 text-xs">
+          <button
+            type="button"
+            onClick={() => {
+              if (onboardingTab === "join" && !pendingRequest) {
+                setOnboardingTab("create");
+              } else {
+                logout();
+                router.push("/auth/login");
+              }
+            }}
+            className="inline-flex items-center gap-1.5 text-zinc-400 hover:text-white font-semibold transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>
+              {onboardingTab === "join" && !pendingRequest
+                ? "Back to Plan Selection"
+                : "Back to Sign In / Switch Account"}
+            </span>
+          </button>
+
+          <Link
+            href="/bare-acts"
+            className="text-amber-400 hover:text-amber-300 font-semibold transition-colors"
+          >
+            Browse Free Tools →
+          </Link>
+        </div>
+
         {/* Top Header */}
-        <div className="relative px-6 pt-8 pb-4 text-center space-y-2 border-b border-zinc-900">
+        <div className="relative px-6 pt-3 pb-4 text-center space-y-2 border-b border-zinc-900">
           <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-400 text-xs font-semibold tracking-wide uppercase">
             <Sparkles className="w-3.5 h-3.5" />
             <span>Advocase Digital Legal Workspace</span>
@@ -444,22 +563,49 @@ export function ChamberOnboardingModal() {
               </p>
             </div>
 
+            {/* Billing Cycle Toggle */}
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <span className="text-xs font-bold text-zinc-300">
+                Select Chamber Subscription (Razorpay Test Mode)
+              </span>
+              <div className="inline-flex bg-zinc-900 p-1 rounded-xl border border-zinc-800 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setBillingCycle("monthly")}
+                  className={`px-3 py-1 rounded-lg font-bold ${
+                    billingCycle === "monthly" ? "bg-amber-500 text-zinc-950" : "text-zinc-400"
+                  }`}
+                >
+                  Monthly
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBillingCycle("yearly")}
+                  className={`px-3 py-1 rounded-lg font-bold ${
+                    billingCycle === "yearly" ? "bg-amber-500 text-zinc-950" : "text-zinc-400"
+                  }`}
+                >
+                  Annual
+                </button>
+              </div>
+            </div>
+
             {/* Pricing Tiers Grid */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               
-              {/* 1. Solo Starter Plan */}
+              {/* 1. Solo Advocate Plan */}
               <div
                 onClick={() => setSelectedPlan("solo")}
                 className={`relative cursor-pointer p-5 rounded-2xl border transition-all flex flex-col justify-between ${
                   selectedPlan === "solo"
-                    ? "bg-zinc-900/90 border-zinc-500 ring-2 ring-zinc-500/20"
+                    ? "bg-zinc-900/90 border-amber-500 ring-2 ring-amber-500/20"
                     : "bg-zinc-900/30 border-zinc-800 hover:border-zinc-700"
                 }`}
               >
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-                      Solo Starter
+                    <span className="text-xs font-bold uppercase tracking-wider text-zinc-300">
+                      {livePlans.solo.name}
                     </span>
                     <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${selectedPlan === "solo" ? "border-amber-400 bg-amber-400" : "border-zinc-600"}`}>
                       {selectedPlan === "solo" && <div className="w-1.5 h-1.5 rounded-full bg-zinc-950" />}
@@ -467,8 +613,17 @@ export function ChamberOnboardingModal() {
                   </div>
 
                   <div>
-                    <div className="text-2xl font-extrabold text-white">₹0</div>
-                    <div className="text-[11px] text-zinc-400">Lifetime free for solo practitioners</div>
+                    <div className="flex items-baseline space-x-1.5">
+                      <span className="text-2xl font-extrabold text-white">
+                        ₹{billingCycle === "monthly" ? livePlans.solo.monthlyAmount : livePlans.solo.yearlyAmount}
+                      </span>
+                      <span className="text-xs text-zinc-400">
+                        / {billingCycle === "monthly" ? "mo" : "yr"}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-amber-300 font-medium">
+                      Full Web Portal access for solo practitioners
+                    </div>
                   </div>
 
                   <div className="pt-2 border-t border-zinc-800 space-y-2 text-xs text-zinc-300">
@@ -522,10 +677,16 @@ export function ChamberOnboardingModal() {
 
                   <div>
                     <div className="flex items-baseline space-x-1.5">
-                      <span className="text-2xl font-extrabold text-white">₹333</span>
-                      <span className="text-xs text-zinc-400">/ mo</span>
+                      <span className="text-2xl font-extrabold text-white">
+                        ₹{billingCycle === "monthly" ? livePlans.chamber_pro.monthlyAmount : livePlans.chamber_pro.yearlyAmount}
+                      </span>
+                      <span className="text-xs text-zinc-400">
+                        / {billingCycle === "monthly" ? "mo" : "yr"}
+                      </span>
                     </div>
-                    <div className="text-[11px] text-amber-300 font-medium">Billed annually at ₹3,999 / yr</div>
+                    <div className="text-[11px] text-amber-300 font-medium">
+                      Up to {livePlans.chamber_pro.maxSeats} unique chamber seats
+                    </div>
                   </div>
 
                   <div className="pt-2 border-t border-zinc-800/80 space-y-2 text-xs text-zinc-200">
@@ -583,10 +744,16 @@ export function ChamberOnboardingModal() {
 
                   <div>
                     <div className="flex items-baseline space-x-1.5">
-                      <span className="text-2xl font-extrabold text-white">₹999</span>
-                      <span className="text-xs text-zinc-400">/ mo</span>
+                      <span className="text-2xl font-extrabold text-white">
+                        ₹{billingCycle === "monthly" ? livePlans.firm_enterprise.monthlyAmount : livePlans.firm_enterprise.yearlyAmount}
+                      </span>
+                      <span className="text-xs text-zinc-400">
+                        / {billingCycle === "monthly" ? "mo" : "yr"}
+                      </span>
                     </div>
-                    <div className="text-[11px] text-blue-300 font-medium">Billed annually at ₹11,999 / yr</div>
+                    <div className="text-[11px] text-blue-300 font-medium">
+                      Up to {livePlans.firm_enterprise.maxSeats} unique firm seats
+                    </div>
                   </div>
 
                   <div className="pt-2 border-t border-zinc-800 space-y-2 text-xs text-zinc-300">
@@ -620,6 +787,9 @@ export function ChamberOnboardingModal() {
 
             </div>
 
+            {/* Free Android App Promo Banner with QR */}
+            <PlayStorePromoBanner variant="dark" language={language} />
+
             {errorMessage && (
               <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-400">
                 {errorMessage}
@@ -630,25 +800,23 @@ export function ChamberOnboardingModal() {
             <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center space-x-2 text-xs text-zinc-400">
                 <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                <span>Full Bar Council & IT Act 2000 Compliance</span>
+                <span>Secured by Razorpay Test Checkout</span>
               </div>
 
               <button
                 type="submit"
-                disabled={isSubmitting}
+                disabled={isSubmitting || isProcessing}
                 className="px-6 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-extrabold text-sm flex items-center justify-center space-x-2 shadow-lg shadow-amber-500/20 transition-all cursor-pointer disabled:opacity-50"
               >
-                {isSubmitting ? (
+                {isSubmitting || isProcessing ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Configuring Chamber Workspace...</span>
+                    <span>Opening Razorpay Checkout...</span>
                   </>
                 ) : (
                   <>
                     <span>
-                      {selectedPlan === "solo"
-                        ? "Continue with Solo Starter (₹0)"
-                        : "Activate Chamber Workspace"}
+                      Pay ₹{billingCycle === "monthly" ? livePlans[selectedPlan].monthlyAmount : livePlans[selectedPlan].yearlyAmount} &amp; Activate {livePlans[selectedPlan].name}
                     </span>
                     <ArrowRight className="w-4 h-4" />
                   </>

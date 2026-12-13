@@ -97,6 +97,13 @@ export async function PATCH(req: NextRequest) {
     };
 
     if (typeof role === "string") {
+      const allowedRoles = new Set(["senior_advocate", "junior_advocate", "clerk", "superadmin", "admin"]);
+      if (!allowedRoles.has(role)) {
+        return NextResponse.json(
+          { success: false, error: "Invalid role specified." },
+          { status: 400 }
+        );
+      }
       updatePayload.role = role;
     }
     if (typeof isVerified === "boolean") {
@@ -107,7 +114,24 @@ export async function PATCH(req: NextRequest) {
       .update(schema.users)
       .set(updatePayload)
       .where(eq(schema.users.id, userId))
-      .returning();
+      .returning({
+        id: schema.users.id,
+        name: schema.users.name,
+        email: schema.users.email,
+        phone: schema.users.phone,
+        role: schema.users.role,
+        barCouncilNumber: schema.users.barCouncilNumber,
+        chamberAddress: schema.users.chamberAddress,
+        isVerified: schema.users.is_verified,
+        updatedAt: schema.users.updated_at,
+      });
+
+    if (!updatedUser) {
+      return NextResponse.json(
+        { success: false, error: "User not found." },
+        { status: 404 }
+      );
+    }
 
     return NextResponse.json({
       success: true,

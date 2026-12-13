@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import {
   Check,
@@ -19,17 +19,29 @@ import {
 import { useLanguage } from "@/context/LanguageContext";
 import { useAuth } from "@/context/AuthContext";
 import { useRazorpayCheckout } from "@/lib/useRazorpayCheckout";
+import { PLANS, PlanConfig, PlanTierId } from "@/lib/plans";
+import { PlayStorePromoBanner } from "@/components/PlayStorePromoBanner";
 
 export default function PricingPage() {
   const { t, language } = useLanguage();
   const { user, isAuthenticated } = useAuth();
   const { startCheckout, isProcessing } = useRazorpayCheckout();
-  const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("yearly");
+  const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("monthly");
   const [selectedTier, setSelectedTier] = useState<string | null>(null);
+  const [livePlans, setLivePlans] = useState<Record<PlanTierId, PlanConfig>>(PLANS);
 
-  const currentPlanTier = user?.chamber?.plan_tier || "solo";
+  useEffect(() => {
+    fetch("/api/plans")
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.success && data.plans) setLivePlans(data.plans);
+      })
+      .catch(() => {});
+  }, []);
 
-  const handleUpgrade = (tier: "chamber_pro" | "firm_enterprise") => {
+  const currentPlanTier = isAuthenticated && user?.chamber ? user.chamber.plan_tier : null;
+
+  const handleUpgrade = (tier: PlanTierId) => {
     setSelectedTier(tier);
     startCheckout({
       planTier: tier,
@@ -104,11 +116,15 @@ export default function PricingPage() {
 
             <div className="space-y-1">
               <div className="flex items-baseline space-x-1">
-                <span className="text-4xl font-bold text-zinc-950 dark:text-white">₹0</span>
-                <span className="text-xs text-zinc-400">{language === "en" ? "/ forever" : "/ सदैव"}</span>
+                <span className="text-4xl font-bold text-zinc-950 dark:text-white">
+                  ₹{billingCycle === "yearly" ? Math.round(livePlans.solo.yearlyAmount / 12) : livePlans.solo.monthlyAmount}
+                </span>
+                <span className="text-xs text-zinc-400">{language === "en" ? "/ month" : "/ माह"}</span>
               </div>
               <div className="text-[11px] text-zinc-500">
-                {language === "en" ? "Free access to all core essentials" : "सभी बुनियादी सुविधाओं का निःशुल्क उपयोग"}
+                {billingCycle === "yearly"
+                  ? `Billed annually at ₹${livePlans.solo.yearlyAmount.toLocaleString("en-IN")}`
+                  : "Billed monthly • Full Web Portal access"}
               </div>
             </div>
 
@@ -144,12 +160,25 @@ export default function PricingPage() {
               <span>{language === "en" ? "Current Active Plan" : "वर्तमान सक्रिय प्लान"}</span>
             </div>
           ) : (
-            <Link
-              href="/auth/register?plan=free"
-              className="w-full py-2.5 px-4 rounded-xl border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-900 dark:text-white font-semibold text-xs text-center transition-all"
+            <button
+              onClick={() => handleUpgrade("solo")}
+              disabled={isProcessing}
+              className="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs text-center transition-all flex items-center justify-center space-x-1.5 cursor-pointer disabled:opacity-50"
             >
-              {language === "en" ? "Get Started Free" : "निःशुल्क शुरू करें"}
-            </Link>
+              {isProcessing && selectedTier === "solo" ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Connecting to Razorpay...</span>
+                </>
+              ) : (
+                <>
+                  <span>
+                    Subscribe Solo (₹{billingCycle === "yearly" ? livePlans.solo.yearlyAmount : livePlans.solo.monthlyAmount})
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </>
+              )}
+            </button>
           )}
         </div>
 
@@ -173,14 +202,14 @@ export default function PricingPage() {
             <div className="space-y-1">
               <div className="flex items-baseline space-x-1">
                 <span className="text-4xl font-bold text-white">
-                  {billingCycle === "yearly" ? "₹333" : "₹499"}
+                  ₹{billingCycle === "yearly" ? Math.round(livePlans.chamber_pro.yearlyAmount / 12) : livePlans.chamber_pro.monthlyAmount}
                 </span>
                 <span className="text-xs text-zinc-400">{language === "en" ? "/ month" : "/ माह"}</span>
               </div>
               <div className="text-[11px] text-amber-400 font-medium">
                 {billingCycle === "yearly"
-                  ? (language === "en" ? "Billed annually at ₹3,999 (Save ₹1,989)" : "वार्षिक बिल ₹३,९९९ (बचत ₹१,९८९)")
-                  : (language === "en" ? "Billed monthly" : "मासिक बिल")}
+                  ? `Billed annually at ₹${livePlans.chamber_pro.yearlyAmount.toLocaleString("en-IN")} (${livePlans.chamber_pro.maxSeats} seats)`
+                  : `Billed monthly (${livePlans.chamber_pro.maxSeats} seats)`}
               </div>
             </div>
 
@@ -281,14 +310,14 @@ export default function PricingPage() {
             <div className="space-y-1">
               <div className="flex items-baseline space-x-1">
                 <span className="text-4xl font-bold text-zinc-950 dark:text-white">
-                  {billingCycle === "yearly" ? "₹999" : "₹1,499"}
+                  ₹{billingCycle === "yearly" ? Math.round(livePlans.firm_enterprise.yearlyAmount / 12) : livePlans.firm_enterprise.monthlyAmount}
                 </span>
                 <span className="text-xs text-zinc-400">{language === "en" ? "/ month" : "/ माह"}</span>
               </div>
               <div className="text-[11px] text-zinc-500">
                 {billingCycle === "yearly"
-                  ? (language === "en" ? "Billed annually at ₹11,999 (Save ₹5,989)" : "वार्षिक बिल ₹११,९९९ (बचत ₹५,९८९)")
-                  : (language === "en" ? "Billed monthly" : "मासिक बिल")}
+                  ? `Billed annually at ₹${livePlans.firm_enterprise.yearlyAmount.toLocaleString("en-IN")} (${livePlans.firm_enterprise.maxSeats} seats)`
+                  : `Billed monthly (${livePlans.firm_enterprise.maxSeats} seats)`}
               </div>
             </div>
 
@@ -374,6 +403,9 @@ export default function PricingPage() {
           )}
         </div>
       </div>
+
+      {/* Free Android App Banner with QR */}
+      <PlayStorePromoBanner variant="light" language={language} />
 
       {/* Tax & Invoicing Note */}
       <div className="bg-zinc-50 dark:bg-zinc-900/60 p-4 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 flex flex-col sm:flex-row items-center justify-between text-xs text-zinc-600 dark:text-zinc-400 gap-2">

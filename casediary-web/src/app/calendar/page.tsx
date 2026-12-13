@@ -17,6 +17,7 @@ import { HearingUpdateModal } from "@/components/HearingUpdateModal";
 import { ChamberAuthGuard } from "@/components/ChamberAuthGuard";
 import { formatDate, getTodayDateString } from "@/lib/utils";
 import { useLanguage } from "@/context/LanguageContext";
+import { apiFetch } from "@/lib/apiClient";
 
 export default function CourtCalendarPage() {
   const { t, language } = useLanguage();
@@ -29,7 +30,7 @@ export default function CourtCalendarPage() {
   const fetchCases = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/cases?limit=all");
+      const res = await apiFetch("/api/cases?limit=all");
       const json = await res.json();
       if (json.success) {
         setCases(json.cases);

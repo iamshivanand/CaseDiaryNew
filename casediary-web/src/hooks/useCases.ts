@@ -2,6 +2,7 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/apiClient";
+import { useAuth } from "@/context/AuthContext";
 
 export interface CasesFilterOptions {
   page?: number;
@@ -21,9 +22,11 @@ export interface CasesResponse {
 
 export function useCases(options: CasesFilterOptions = {}) {
   const { page = 1, limit = 15, search = "", status = "all", priority = "all", filter } = options;
+  const { isAuthenticated, isLoading } = useAuth();
 
   return useQuery({
     queryKey: ["cases", { page, limit, search, status, priority, filter }],
+    enabled: !isLoading && isAuthenticated,
     queryFn: async (): Promise<CasesResponse> => {
       const params = new URLSearchParams();
       params.set("page", String(page));
@@ -71,21 +74,24 @@ export function useUpdateHearingMutation() {
     mutationFn: async ({
       caseId,
       hearingDate,
-      purpose,
-      businessRecorded,
+      nextDate,
+      stage,
+      notes,
     }: {
       caseId: string | number;
       hearingDate: string;
-      purpose?: string;
-      businessRecorded?: string;
+      nextDate?: string | null;
+      stage?: string;
+      notes?: string;
     }) => {
       const res = await apiFetch(`/api/cases/${caseId}/timeline`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           hearingDate,
-          purpose,
-          businessRecorded,
+          nextDate,
+          stage,
+          notes,
         }),
       });
       const data = await res.json();
